@@ -2763,6 +2763,21 @@ class ConsultasListaTests(SimpleTestCase):
         self.assertEqual(sql.count('%s'), 2)
         self.assertEqual(params, ['%MERCADO%', '%MERCADO%'])
 
+    def test_varios_cnaes_viram_um_ou(self):
+        sql, params = montar_filtros(cnae=[4711302, 1091102])
+        self.assertIn(" AND (e.cnae_principal BETWEEN %s AND %s OR e.cnae_principal BETWEEN %s AND %s)", sql)
+        self.assertEqual(params, [4711302, 4711302, 1091102, 1091102])
+
+    def test_porte_usa_join_empresas(self):
+        sql, params = montar_filtros(porte='1')
+        self.assertIn(' AND emp.porte_empresa = %s', sql)
+        self.assertEqual(params, [1])
+
+    def test_porte_nao_informado_aceita_null(self):
+        sql, params = montar_filtros(porte='0')
+        self.assertIn('emp.porte_empresa IS NULL', sql)
+        self.assertEqual(params, [])
+
     def test_sql_da_lista_so_muda_o_join_de_empresas(self):
         self.assertIn('INNER JOIN c_empresas', SQL_LISTA_RAZAO_SOCIAL)
         self.assertIn('LEFT JOIN c_empresas', SQL_LISTA_CNPJ)

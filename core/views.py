@@ -50,6 +50,7 @@ from core.proximidade import (
 from core.telefone import montar_whatsapp
 from core.estatisticas import iniciar_recalculo_background, status_recalculo
 
+import hashlib
 import math
 import re
 import time
@@ -236,7 +237,17 @@ def lista_empresas(request):
     situacao = request.GET.get('situacao', '').strip().upper()
     simples = request.GET.get('simples', '').strip()
     mei = request.GET.get('mei', '').strip()
-    cnae = request.GET.get('cnae', '').strip()
+    cnaes = []
+    for bruto in request.GET.getlist('cnae'):
+        for parte in str(bruto).split(','):
+            parte = parte.strip()
+            if parte:
+                cnaes.append(parte)
+    cnaes = list(dict.fromkeys(cnaes))
+    cnae = ', '.join(cnaes)
+    porte = request.GET.get('porte', '').strip()
+    if porte not in ('0', '1', '3', '5'):
+        porte = ''
     municipio = request.GET.get('municipio', '').strip()
     ordem = request.GET.get('ordem', 'cnpj')
     # A ordenacao por nome fantasia foi removida: o keyset por nm_fantasia
@@ -303,6 +314,8 @@ def lista_empresas(request):
             ('simples', simples),
             ('mei', mei),
             ('municipio', municipio),
+            ('cnae', cnae),
+            ('porte', porte),
         )
         if valor
     ]
@@ -373,7 +386,8 @@ def lista_empresas(request):
                 situacao_codigo=situacao_codigo,
                 simples=simples,
                 mei=mei,
-                cnae=cnae,
+                cnae=cnaes,
+                porte=porte,
             )
             
             # ============================================================
@@ -436,14 +450,17 @@ def lista_empresas(request):
             total_estimado = False
             if total is None:
                 from django.core.cache import cache
-                cache_key = (f"cnt_{razao_social}_{nome_fantasia}_{cnpj}_{cnae}_{uf}_"
-                             f"{situacao}_{simples}_{mei}_{municipio_id}")
+                cache_key = 'cnt_' + hashlib.md5(
+                    (f"{razao_social}|{nome_fantasia}|{cnpj}|{cnae}|{uf}|"
+                     f"{situacao}|{simples}|{mei}|{municipio_id}").encode('utf-8')
+                ).hexdigest()
                 total_em_cache = cache.get(cache_key)
 
                 if total_em_cache is not None:
                     total = total_em_cache
                 else:
-                    join_emp = "LEFT JOIN c_empresas emp ON e.cnpj_basico = emp.cnpj_basico" if razao_social else ""
+                    join_emp = ("LEFT JOIN c_empresas emp ON e.cnpj_basico = emp.cnpj_basico"
+                                if (razao_social or porte) else "")
                     count_sql = f"""
                         SELECT COUNT(*) as total
                         FROM c_estabelecimentos e
@@ -697,6 +714,7 @@ def lista_empresas(request):
         'lista_municipios': lista_municipios,
         'total_estimado': total_estimado,
         'cnae': cnae,
+        'porte': porte,
         'pesquisa_usada': pesquisa_usada,
         'pesquisa_limite': pesquisa_limite,
         'aviso': aviso or ('💡 Use os filtros para buscar empresas específicas' if not any([razao_social, nome_fantasia, cnpj, cnae, uf, situacao, simples, mei, municipio_id]) else None),
@@ -1905,6 +1923,25 @@ def _resumo_filtros(filtros, opcoes):
     return ' | '.join(partes)
 
 
+def _url_empresas_estatisticas(filtros):
+    """Leva o recorte de /estatisticas/ para a lista de empresas."""
+    from core.estatisticas_filtros import SIT_LABEL
+    from urllib.parse import urlencode
+    pares = []
+    if filtros.get('uf'):
+        pares.append(('uf', filtros['uf']))
+    if filtros.get('cidade'):
+        pares.append(('municipio', filtros['cidade']))
+    for cnae in filtros.get('cnaes') or []:
+        pares.append(('cnae', cnae))
+    if filtros.get('situacao'):
+        pares.append(('situacao', SIT_LABEL.get(filtros['situacao'], '')))
+    if filtros.get('porte'):
+        pares.append(('porte', filtros['porte']))
+    query = urlencode(pares)
+    return reverse('core:lista') + (('?' + query) if query else '')
+
+
 def _url_pdf_estatisticas(filtros):
     from urllib.parse import urlencode
     pares = []
@@ -2070,6 +2107,7 @@ def estatisticas(request):
                 context['filtros_ativos'] = False
 
         context['pdf_url'] = _url_pdf_estatisticas(filtros)
+        context['empresas_url'] = _url_empresas_estatisticas(filtros)
 
     except Exception as e:
         logger.exception("Erro ao carregar estatísticas: %s", e)

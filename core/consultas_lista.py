@@ -62,7 +62,7 @@ SQL_LISTA_CNPJ = SQL_LISTA_BASE.format(
 
 def montar_filtros(razao_social='', nome_fantasia='', cnpj='', uf='',
                    municipio_id=None, situacao_codigo=None, simples='', mei='',
-                   cnae=''):
+                   cnae='', porte=''):
     """Monta o WHERE extra da lista e os parametros da query.
 
     Devolve (filtros_sql, filtros_params). O texto comeca com " AND " porque
@@ -107,17 +107,26 @@ def montar_filtros(razao_social='', nome_fantasia='', cnpj='', uf='',
             filtros_params.append(f'{cnpj}%')  # Busca prefixada aproveita B-tree
 
     if cnae:
-        # cnae_principal e' INTEGER (7 digitos). Codigo aceito como prefixo vira
-        # faixa numerica (BETWEEN), que aproveita indice; texto busca a descricao.
-        digitos = ''.join(c for c in cnae if c.isdigit())
-        if digitos:
-            faltam = max(0, 7 - len(digitos))
-            base = int(digitos) * (10 ** faltam)
-            filtros_sql += " AND e.cnae_principal BETWEEN %s AND %s"
-            filtros_params.extend([base, base + (10 ** faltam) - 1])
-        else:
-            filtros_sql += " AND c.nm_cnae ILIKE %s"
-            filtros_params.append(f'%{cnae}%')
+        # Aceita um CNAE ou uma lista (varios codigos vindos da pagina de
+        # estatisticas). Codigo vira faixa numerica (BETWEEN), que aproveita
+        # indice; texto busca a descricao.
+        valores = cnae if isinstance(cnae, (list, tuple)) else [cnae]
+        condicoes = []
+        for valor in valores:
+            texto = str(valor).strip()
+            if not texto:
+                continue
+            digitos = ''.join(c for c in texto if c.isdigit())
+            if digitos:
+                faltam = max(0, 7 - len(digitos))
+                base = int(digitos) * (10 ** faltam)
+                condicoes.append("e.cnae_principal BETWEEN %s AND %s")
+                filtros_params.extend([base, base + (10 ** faltam) - 1])
+            else:
+                condicoes.append("c.nm_cnae ILIKE %s")
+                filtros_params.append(f'%{texto}%')
+        if condicoes:
+            filtros_sql += " AND (" + " OR ".join(condicoes) + ")"
 
     if uf:
         # O select de UF sempre vem preenchido; e.municipio e o codigo TOM
@@ -141,5 +150,12 @@ def montar_filtros(razao_social='', nome_fantasia='', cnpj='', uf='',
         filtros_sql += " AND EXISTS (SELECT 1 FROM c_simples s WHERE s.cnpj_basico = e.cnpj_basico AND s.op_mei = 'S')"
     elif mei == 'N':
         filtros_sql += " AND NOT EXISTS (SELECT 1 FROM c_simples s WHERE s.cnpj_basico = e.cnpj_basico AND s.op_mei = 'S')"
+
+    if porte not in ('', None):
+        if str(porte) == '0':
+            filtros_sql += " AND (emp.porte_empresa IS NULL OR emp.porte_empresa = 0)"
+        else:
+            filtros_sql += " AND emp.porte_empresa = %s"
+            filtros_params.append(int(porte))
 
     return filtros_sql, filtros_params

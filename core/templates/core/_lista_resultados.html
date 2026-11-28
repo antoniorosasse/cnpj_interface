@@ -114,7 +114,7 @@
                     <nav aria-label="Paginação">
                         <ul class="pagination justify-content-center">
                             {% if page > 1 %}
-                            <li class="page-item"><a class="page-link" href="?page={{ page|add:-1 }}&ordem={{ ordem }}&a_partir_de={{ a_partir_de }}&last_cnpj={{ first_cnpj }}&last_razao={{ first_razao }}&dir=prev{% if razao_social %}&razao_social={{ razao_social|urlencode }}{% endif %}{% if nome_fantasia %}&nome_fantasia={{ nome_fantasia|urlencode }}{% endif %}{% if cnpj %}&cnpj={{ cnpj }}{% endif %}{% if uf %}&uf={{ uf }}{% endif %}{% if municipio %}&municipio={{ municipio }}{% endif %}{% if situacao %}&situacao={{ situacao }}{% endif %}{% if simples %}&simples={{ simples }}{% endif %}{% if mei %}&mei={{ mei }}{% endif %}" aria-label="Página anterior"><i class="bi bi-chevron-left" aria-hidden="true"></i></a></li>
+                            <li class="page-item"><a class="page-link" href="?page={{ page|add:-1 }}&ordem={{ ordem }}&a_partir_de={{ a_partir_de }}&last_cnpj={{ first_cnpj }}&last_razao={{ first_razao }}&dir=prev{% if razao_social %}&razao_social={{ razao_social|urlencode }}{% endif %}{% if nome_fantasia %}&nome_fantasia={{ nome_fantasia|urlencode }}{% endif %}{% if cnpj %}&cnpj={{ cnpj }}{% endif %}{% if uf %}&uf={{ uf }}{% endif %}{% if municipio %}&municipio={{ municipio }}{% endif %}{% if situacao %}&situacao={{ situacao }}{% endif %}{% if simples %}&simples={{ simples }}{% endif %}{% if mei %}&mei={{ mei }}{% endif %}{% if cnae %}&cnae={{ cnae|urlencode }}{% endif %}{% if porte %}&porte={{ porte }}{% endif %}" aria-label="Página anterior"><i class="bi bi-chevron-left" aria-hidden="true"></i></a></li>
                             {% else %}
                             <li class="page-item disabled"><span class="page-link"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></span></li>
                             <li class="page-item disabled"><span class="page-link"><i class="bi bi-chevron-left" aria-hidden="true"></i></span></li>
@@ -127,7 +127,7 @@
                             </li>
 
                             {% if has_next %}
-                            <li class="page-item"><a class="page-link" href="?page={{ page|add:1 }}&ordem={{ ordem }}&a_partir_de={{ a_partir_de }}&last_cnpj={{ last_cnpj }}&last_razao={{ last_razao }}&dir=next{% if razao_social %}&razao_social={{ razao_social|urlencode }}{% endif %}{% if nome_fantasia %}&nome_fantasia={{ nome_fantasia|urlencode }}{% endif %}{% if cnpj %}&cnpj={{ cnpj }}{% endif %}{% if uf %}&uf={{ uf }}{% endif %}{% if municipio %}&municipio={{ municipio }}{% endif %}{% if situacao %}&situacao={{ situacao }}{% endif %}{% if simples %}&simples={{ simples }}{% endif %}{% if mei %}&mei={{ mei }}{% endif %}" aria-label="Próxima página"><i class="bi bi-chevron-right" aria-hidden="true"></i></a></li>
+                            <li class="page-item"><a class="page-link" href="?page={{ page|add:1 }}&ordem={{ ordem }}&a_partir_de={{ a_partir_de }}&last_cnpj={{ last_cnpj }}&last_razao={{ last_razao }}&dir=next{% if razao_social %}&razao_social={{ razao_social|urlencode }}{% endif %}{% if nome_fantasia %}&nome_fantasia={{ nome_fantasia|urlencode }}{% endif %}{% if cnpj %}&cnpj={{ cnpj }}{% endif %}{% if uf %}&uf={{ uf }}{% endif %}{% if municipio %}&municipio={{ municipio }}{% endif %}{% if situacao %}&situacao={{ situacao }}{% endif %}{% if simples %}&simples={{ simples }}{% endif %}{% if mei %}&mei={{ mei }}{% endif %}{% if cnae %}&cnae={{ cnae|urlencode }}{% endif %}{% if porte %}&porte={{ porte }}{% endif %}" aria-label="Próxima página"><i class="bi bi-chevron-right" aria-hidden="true"></i></a></li>
                             {% else %}
                             <li class="page-item disabled"><span class="page-link"><i class="bi bi-chevron-right" aria-hidden="true"></i></span></li>
                             {% endif %}
@@ -148,6 +148,8 @@
                                     {% if situacao %}<input type="hidden" name="situacao" value="{{ situacao }}">{% endif %}
                                     {% if simples %}<input type="hidden" name="simples" value="{{ simples }}">{% endif %}
                                     {% if mei %}<input type="hidden" name="mei" value="{{ mei }}">{% endif %}
+                                    {% if cnae %}<input type="hidden" name="cnae" value="{{ cnae }}">{% endif %}
+                                    {% if porte %}<input type="hidden" name="porte" value="{{ porte }}">{% endif %}
                                     <input type="number" name="page" min="1" value="{{ page }}"
                                            {% if not total_estimado %}max="{{ total_paginas }}"{% endif %}
                                            class="form-control form-control-sm" style="width: 5.5rem"

@@ -21,6 +21,12 @@
                         <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
                     </a>
                     {% endif %}
+                    {% if cnae %}
+                    <a class="ui-chip" href="{% querystring cnae=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro CNAE">
+                        CNAE: <strong>{{ cnae }}</strong>
+                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
+                    </a>
+                    {% endif %}
                     {% if uf %}
                     <a class="ui-chip" href="{% querystring uf=None municipio=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Estado">
                         UF: <strong>{{ uf }}</strong>
@@ -36,6 +42,12 @@
                     {% if situacao %}
                     <a class="ui-chip" href="{% querystring situacao=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Situação">
                         Situação: <strong>{% if situacao == 'NULA' %}Nula{% elif situacao == 'ATIVA' %}Ativa{% elif situacao == 'SUSPENSA' %}Suspensa{% elif situacao == 'INAPTA' %}Inapta{% elif situacao == 'BAIXADA' %}Baixada{% else %}{{ situacao }}{% endif %}</strong>
+                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
+                    </a>
+                    {% endif %}
+                    {% if porte %}
+                    <a class="ui-chip" href="{% querystring porte=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Porte">
+                        Porte: <strong>{% if porte == '1' %}ME{% elif porte == '3' %}EPP{% elif porte == '5' %}Demais{% else %}Não informado{% endif %}</strong>
                         <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
                     </a>
                     {% endif %}

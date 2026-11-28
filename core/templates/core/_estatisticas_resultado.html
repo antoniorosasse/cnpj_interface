@@ -454,3 +454,5 @@
 {% if opcoes %}
 {{ opcoes.cidades|json_script:"estat-cidades-data" }}
 {% endif %}
+
+{% if empresas_url %}<span id="estat-empresas-url" data-url="{{ empresas_url }}" hidden></span>{% endif %}

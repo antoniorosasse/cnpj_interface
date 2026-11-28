@@ -78,9 +78,10 @@ class ListaContractTests(SimpleTestCase):
         ):
             self.assertIn(hook, html)
 
-    def test_nao_adiciona_porte_nem_score(self):
+    def test_nao_adiciona_score(self):
+        # Porte passou a ser um filtro valido (vindo de /estatisticas/);
+        # o que continua proibido e' o score comercial do mockup.
         html = ler('core/templates/core/lista.html').lower()
-        self.assertNotIn('name="porte"', html)
         self.assertNotIn('score', html)
 
 

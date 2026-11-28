@@ -121,6 +121,16 @@
                         </select>
                     </div>
                     <div class="consulta-campo">
+                        <label class="form-label" for="filtro-porte">Porte</label>
+                        <select name="porte" id="filtro-porte" class="form-select">
+                            <option value="">Todos</option>
+                            <option value="1" {% if porte == '1' %}selected{% endif %}>ME</option>
+                            <option value="3" {% if porte == '3' %}selected{% endif %}>EPP</option>
+                            <option value="5" {% if porte == '5' %}selected{% endif %}>Demais</option>
+                            <option value="0" {% if porte == '0' %}selected{% endif %}>Não informado</option>
+                        </select>
+                    </div>
+                    <div class="consulta-campo">
                         <label class="form-label" for="filtro-mei">MEI</label>
                         <select name="mei" id="filtro-mei" class="form-select">
                             <option value="">Todos</option>
