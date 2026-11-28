@@ -267,7 +267,16 @@ def lista_empresas(request):
     # Conta gratuita (logada) tem limite maior; quem tem credito nao tem limite.
     pesquisa_usada = pesquisa_limite = None
     from exportacao.servicos import aplicar_cookie_visitante, registrar_uso
-    estado = registrar_uso(request, 'lista')
+    # So' conta pesquisa NOVA (pagina 1, sem cursor). Paginar ou voltar uma
+    # pagina nao pode consumir a cota diaria (o comentario antigo dizia isso,
+    # mas o codigo contava toda request).
+    pesquisa_nova = (page <= 1 and not last_cnpj and not last_razao
+                     and direction == 'next')
+    if pesquisa_nova:
+        estado = registrar_uso(request, 'lista')
+    else:
+        estado = {'permitido': True, 'contando': False,
+                  'usados': 0, 'limite': 0}
     if estado['contando']:
         pesquisa_usada, pesquisa_limite = estado['usados'], estado['limite']
     if not estado['permitido']:
@@ -693,7 +702,23 @@ def lista_empresas(request):
         'aviso': aviso or ('💡 Use os filtros para buscar empresas específicas' if not any([razao_social, nome_fantasia, cnpj, cnae, uf, situacao, simples, mei, municipio_id]) else None),
     }
     
-    resposta = render(request, 'core/lista.html', context)
+    if request.GET.get('parcial') == '1':
+        from django.template.loader import render_to_string
+        chips_html = render_to_string('core/_lista_chips.html', context, request)
+        resultados_html = render_to_string('core/_lista_resultados.html',
+                                           context, request)
+        municipios = [{'cd_municipio': str(r['cd_municipio']),
+                       'nome': r['nome']} for r in lista_municipios]
+        resposta = JsonResponse({
+            'chips': chips_html,
+            'resultados': resultados_html,
+            'municipios': municipios,
+            'total': total,
+            'total_estimado': bool(total_estimado),
+            'page': page,
+        })
+    else:
+        resposta = render(request, 'core/lista.html', context)
     # Grava o cookie do visitante tambem no caminho normal: sem isso cada
     # request sem cookie criava um visitante novo e o limite diario nunca somava.
     from exportacao.servicos import aplicar_cookie_visitante
@@ -2056,6 +2081,9 @@ def estatisticas(request):
     # Vazio em producao: o template so mostra o botao com a URL preenchida e
     # para superusuario, como o "Recalcular Totais do Banco".
     context['carga_admin_url'] = getattr(settings, 'CARGA_ADMIN_URL', '') or ''
+
+    if request.GET.get('parcial') == '1':
+        return render(request, 'core/_estatisticas_resultado.html', context)
 
     return render(request, 'core/estatisticas.html', context)
 

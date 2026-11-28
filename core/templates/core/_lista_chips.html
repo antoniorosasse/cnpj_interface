@@ -1,0 +1,56 @@
+            {# Chips usam {% querystring %} (precisa do request no contexto); sem request eles nao renderizam. #}
+            {% if request %}{% if razao_social or nome_fantasia or cnpj or cnae or uf or municipio or situacao or simples or mei %}
+            <div class="consulta-ativos">
+                <span class="consulta-ativos__label"><i class="bi bi-funnel-fill" aria-hidden="true"></i> Filtros ativos</span>
+                <div class="ui-chips">
+                    {% if razao_social %}
+                    <a class="ui-chip" href="{% querystring razao_social=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Razão social">
+                        Razão social: <strong>{{ razao_social }}</strong>
+                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
+                    </a>
+                    {% endif %}
+                    {% if nome_fantasia %}
+                    <a class="ui-chip" href="{% querystring nome_fantasia=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Nome fantasia">
+                        Fantasia: <strong>{{ nome_fantasia }}</strong>
+                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
+                    </a>
+                    {% endif %}
+                    {% if cnpj %}
+                    <a class="ui-chip" href="{% querystring cnpj=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro CNPJ">
+                        CNPJ: <strong>{{ cnpj }}</strong>
+                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
+                    </a>
+                    {% endif %}
+                    {% if uf %}
+                    <a class="ui-chip" href="{% querystring uf=None municipio=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Estado">
+                        UF: <strong>{{ uf }}</strong>
+                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
+                    </a>
+                    {% endif %}
+                    {% if municipio %}
+                    <a class="ui-chip" href="{% querystring municipio=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Cidade">
+                        Cidade: <strong>{% for m in lista_municipios %}{% if municipio == m.cd_municipio|stringformat:"s" %}{{ m.nome }}{% endif %}{% endfor %}</strong>
+                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
+                    </a>
+                    {% endif %}
+                    {% if situacao %}
+                    <a class="ui-chip" href="{% querystring situacao=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Situação">
+                        Situação: <strong>{% if situacao == 'NULA' %}Nula{% elif situacao == 'ATIVA' %}Ativa{% elif situacao == 'SUSPENSA' %}Suspensa{% elif situacao == 'INAPTA' %}Inapta{% elif situacao == 'BAIXADA' %}Baixada{% else %}{{ situacao }}{% endif %}</strong>
+                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
+                    </a>
+                    {% endif %}
+                    {% if simples %}
+                    <a class="ui-chip" href="{% querystring simples=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Simples">
+                        Simples: <strong>{% if simples == 'S' %}Sim{% else %}Não{% endif %}</strong>
+                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
+                    </a>
+                    {% endif %}
+                    {% if mei %}
+                    <a class="ui-chip" href="{% querystring mei=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro MEI">
+                        MEI: <strong>{% if mei == 'S' %}Sim{% else %}Não{% endif %}</strong>
+                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
+                    </a>
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}{% endif %}

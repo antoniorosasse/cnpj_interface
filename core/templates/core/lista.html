@@ -1,7 +1,7 @@
 {% extends 'core/base.html' %}
 {% load static num_filters %}
 {% block title %}Consultar empresas - BusqueCNPJ{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/portal-consulta.css' %}?v=20261126j">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/portal-consulta.css' %}?v=20261128k">{% endblock %}
 {% block content %}
 <div class="consulta-lista">
 
@@ -38,7 +38,7 @@
             </a>
         </div>
         <div class="ui-card__body">
-            <form method="get" class="ui-search-form" action="{% url 'core:lista' %}">
+            <form method="get" class="ui-search-form" action="{% url 'core:lista' %}" id="form-filtros-lista">
                 <div class="consulta-busca">
                     <label class="form-label" for="busca-razao-social">Razão Social</label>
                     <div class="ui-input-icon">
@@ -51,7 +51,7 @@
                 </div>
                 <div class="consulta-campo">
                     <label class="form-label" for="filtro-uf">Estado (UF)</label>
-                    <select name="uf" id="filtro-uf" class="form-select" onchange="this.form.submit()">
+                    <select name="uf" id="filtro-uf" class="form-select">
                         <option value="">Todos</option>
                         {% for sigla, nome in lista_ufs %}
                         <option value="{{ sigla }}" {% if uf == sigla %}selected{% endif %}>{{ nome }}</option>
@@ -138,234 +138,20 @@
                 </div>
             </form>
 
-            {# Chips usam {% querystring %} (precisa do request no contexto); sem request eles nao renderizam. #}
-            {% if request %}{% if razao_social or nome_fantasia or cnpj or cnae or uf or municipio or situacao or simples or mei %}
-            <div class="consulta-ativos">
-                <span class="consulta-ativos__label"><i class="bi bi-funnel-fill" aria-hidden="true"></i> Filtros ativos</span>
-                <div class="ui-chips">
-                    {% if razao_social %}
-                    <a class="ui-chip" href="{% querystring razao_social=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Razão social">
-                        Razão social: <strong>{{ razao_social }}</strong>
-                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
-                    </a>
-                    {% endif %}
-                    {% if nome_fantasia %}
-                    <a class="ui-chip" href="{% querystring nome_fantasia=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Nome fantasia">
-                        Fantasia: <strong>{{ nome_fantasia }}</strong>
-                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
-                    </a>
-                    {% endif %}
-                    {% if cnpj %}
-                    <a class="ui-chip" href="{% querystring cnpj=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro CNPJ">
-                        CNPJ: <strong>{{ cnpj }}</strong>
-                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
-                    </a>
-                    {% endif %}
-                    {% if uf %}
-                    <a class="ui-chip" href="{% querystring uf=None municipio=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Estado">
-                        UF: <strong>{{ uf }}</strong>
-                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
-                    </a>
-                    {% endif %}
-                    {% if municipio %}
-                    <a class="ui-chip" href="{% querystring municipio=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Cidade">
-                        Cidade: <strong>{% for m in lista_municipios %}{% if municipio == m.cd_municipio|stringformat:"s" %}{{ m.nome }}{% endif %}{% endfor %}</strong>
-                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
-                    </a>
-                    {% endif %}
-                    {% if situacao %}
-                    <a class="ui-chip" href="{% querystring situacao=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Situação">
-                        Situação: <strong>{% if situacao == 'NULA' %}Nula{% elif situacao == 'ATIVA' %}Ativa{% elif situacao == 'SUSPENSA' %}Suspensa{% elif situacao == 'INAPTA' %}Inapta{% elif situacao == 'BAIXADA' %}Baixada{% else %}{{ situacao }}{% endif %}</strong>
-                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
-                    </a>
-                    {% endif %}
-                    {% if simples %}
-                    <a class="ui-chip" href="{% querystring simples=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro Simples">
-                        Simples: <strong>{% if simples == 'S' %}Sim{% else %}Não{% endif %}</strong>
-                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
-                    </a>
-                    {% endif %}
-                    {% if mei %}
-                    <a class="ui-chip" href="{% querystring mei=None page=None last_cnpj=None last_razao=None dir=None a_partir_de=None first_cnpj=None first_razao=None last_page=None %}" aria-label="Remover filtro MEI">
-                        MEI: <strong>{% if mei == 'S' %}Sim{% else %}Não{% endif %}</strong>
-                        <span class="ui-chip__x" aria-hidden="true"><i class="bi bi-x-lg"></i></span>
-                    </a>
-                    {% endif %}
-                </div>
+            <div id="lista-chips">
+                {% include 'core/_lista_chips.html' %}
             </div>
-            {% endif %}{% endif %}
         </div>
     </section>
 
+    <p id="lista-carregando" class="consulta-carregando" role="status" hidden>
+        <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+        Atualizando os resultados...
+    </p>
+
     <div id="ui-results-layout" class="ui-results-layout consulta-resultados">
-        <div class="ui-results-list">
-            <section class="ui-card consulta-resultados__card" aria-labelledby="consulta-resultados-titulo">
-                <div class="ui-card__head consulta-resultados__head">
-                    <div>
-                        <h2 class="ui-card__title" id="consulta-resultados-titulo">Resultados da busca</h2>
-                        <p class="consulta-resultados__sub">
-                            {% if total_estimado %}Milhares de empresas encontradas{% else %}{{ total|format_number }} empresas encontradas{% endif %}
-                        </p>
-                    </div>
-                    <div class="d-flex flex-wrap align-items-center gap-2">
-                        {% if pesquisa_usada %}
-                        <span class="ui-badge ui-badge--neutral" title="Pesquisas hoje neste navegador">
-                            <i class="bi bi-search" aria-hidden="true"></i>
-                            {{ pesquisa_usada }}/{{ pesquisa_limite }} hoje
-                        </span>
-                        {% endif %}
-                        <span class="ui-badge ui-badge--neutral">
-                            <i class="bi bi-sort-down" aria-hidden="true"></i>
-                            {% if ordem == 'razao_social' %}Razão social{% else %}CNPJ{% endif %}
-                        </span>
-                        {% if empresas %}
-                        <a class="btn btn-sm btn-outline-primary"
-                           href="{% url 'exportacao:exportar_lista' %}?{{ request.GET.urlencode }}&formato=csv"
-                           rel="nofollow" title="Baixar CSV com os filtros atuais">
-                            <i class="bi bi-filetype-csv" aria-hidden="true"></i> CSV{% if exportacao_linhas %} ({{ exportacao_linhas|format_number }}{% if exportacao_amostra %} de amostra{% endif %}){% endif %}
-                        </a>
-                        <a class="btn btn-sm btn-outline-primary"
-                           href="{% url 'exportacao:exportar_lista' %}?{{ request.GET.urlencode }}&formato=json"
-                           rel="nofollow" title="Baixar JSON com os filtros atuais">
-                            <i class="bi bi-filetype-json" aria-hidden="true"></i> JSON{% if exportacao_linhas %} ({{ exportacao_linhas|format_number }}{% if exportacao_amostra %} de amostra{% endif %}){% endif %}
-                        </a>
-                        <a class="btn btn-sm btn-outline-secondary"
-                           href="{% url 'exportacao:personalizar' %}?{{ request.GET.urlencode }}"
-                           rel="nofollow" title="Escolher quais campos baixar">
-                            <i class="bi bi-sliders2" aria-hidden="true"></i> Campos
-                        </a>
-                        {% endif %}
-                    </div>
-                </div>
-
-                {% if empresas %}
-                <div class="consulta-tabela">
-                    <div class="table-responsive">
-                        <table class="table table-hover align-middle ui-results-table">
-                            <thead>
-                                <tr>
-                                    <th scope="col">Empresa</th>
-                                    <th scope="col">Município / UF</th>
-                                    <th scope="col">Situação</th>
-                                    <th scope="col" class="ui-extra-column">Filiais</th>
-                                    <th scope="col" class="ui-extra-column">Simples / MEI</th>
-                                    <th scope="col" class="ui-extra-column">CNAE principal</th>
-                                    <th scope="col" class="consulta-col--acoes">Detalhes</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {% for empresa in empresas %}
-                                <tr>
-                                    <td>
-                                        <a class="ui-company-name" data-company-detail href="{% url 'core:detalhe' empresa.cnpj_completo %}?next={{ request.get_full_path|urlencode }}">{{ empresa.razao_social }}</a>
-                                        <div class="ui-company-sub">{{ empresa.nm_fantasia|default:"-" }}</div>
-                                        <div class="ui-company-meta">
-                                            <code>{{ empresa.cnpj_completo|slice:"0:2" }}.{{ empresa.cnpj_completo|slice:"2:5" }}.{{ empresa.cnpj_completo|slice:"5:8" }}/{{ empresa.cnpj_completo|slice:"8:12" }}-{{ empresa.cnpj_completo|slice:"12:14" }}</code>
-                                            <button type="button" class="ui-copy" data-copy-cnpj="{{ empresa.cnpj_completo }}" aria-label="Copiar CNPJ de {{ empresa.razao_social }}"><i class="bi bi-copy" aria-hidden="true"></i></button>
-                                        </div>
-                                    </td>
-                                    <td>{{ empresa.municipio_nome|default:"-" }}{% if empresa.uf %} / {{ empresa.uf }}{% endif %}</td>
-                                    <td>
-                                        {% if empresa.situacao_descricao == 'ATIVA' %}<span class="ui-badge ui-badge--ok">Ativa</span>
-                                        {% elif empresa.situacao_descricao == 'SUSPENSA' %}<span class="ui-badge ui-badge--warn">Suspensa</span>
-                                        {% elif empresa.situacao_descricao == 'INAPTA' %}<span class="ui-badge ui-badge--danger">Inapta</span>
-                                        {% else %}<span class="ui-badge ui-badge--neutral">{{ empresa.situacao_descricao|default:"-" }}</span>{% endif %}
-                                    </td>
-                                    <td class="ui-extra-column">{{ empresa.total_filiais|default:"0" }}</td>
-                                    <td class="ui-extra-column consulta-regime">
-                                        <span class="consulta-regime__linha">Simples: {% if empresa.op_simples == 'S' %}<strong class="ui-ink-soft">Sim</strong>{% else %}Não{% endif %}</span>
-                                        <span class="consulta-regime__linha">MEI: {% if empresa.op_mei == 'S' %}<strong class="ui-ink-soft">Sim</strong>{% else %}Não{% endif %}</span>
-                                    </td>
-                                    <td class="ui-extra-column">
-                                        <span class="ui-cnae-codigo">{{ empresa.cnae_principal|default:"-" }}</span>
-                                        {% if empresa.atividade_principal %}
-                                        <span class="ui-cnae-desc" title="{{ empresa.atividade_principal }}">{{ empresa.atividade_principal|truncatechars:38 }}</span>
-                                        {% endif %}
-                                    </td>
-                                    <td class="consulta-col--acoes">
-                                        <a data-company-detail href="{% url 'core:detalhe' empresa.cnpj_completo %}?next={{ request.get_full_path|urlencode }}" class="btn btn-sm btn-outline-primary consulta-detalhe-btn" aria-label="Ver detalhes de {{ empresa.razao_social }}">
-                                            <i class="bi bi-chevron-right" aria-hidden="true"></i>
-                                        </a>
-                                        <a href="{% url 'core:proximidade' %}?origem={{ empresa.cnpj_completo }}&raio=5"
-                                           target="_blank" rel="noopener"
-                                           class="btn btn-sm btn-outline-secondary"
-                                           title="Ver no mapa: proximidade com esta empresa como ponto central"
-                                           aria-label="Ver {{ empresa.razao_social }} no mapa">
-                                            <i class="bi bi-geo-alt" aria-hidden="true"></i>
-                                        </a>
-                                    </td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-                {% else %}
-                <div class="ui-empty">
-                    <span class="ui-empty__icon" aria-hidden="true"><i class="bi bi-search"></i></span>
-                    <p class="ui-empty__title">Nenhuma empresa encontrada</p>
-                    <p class="ui-empty__text">Tente outro termo ou amplie os filtros da consulta.</p>
-                    <a href="{% url 'core:lista' %}" class="btn btn-outline-primary btn-sm">Limpar filtros</a>
-                </div>
-                {% endif %}
-
-                <div class="ui-card__foot consulta-rodape">
-                    {% if total_paginas > 1 %}
-                    <nav aria-label="Paginação">
-                        <ul class="pagination justify-content-center">
-                            {% if page > 1 %}
-                            <li class="page-item"><a class="page-link" href="?page={{ page|add:-1 }}&ordem={{ ordem }}&a_partir_de={{ a_partir_de }}&last_cnpj={{ first_cnpj }}&last_razao={{ first_razao }}&dir=prev{% if razao_social %}&razao_social={{ razao_social|urlencode }}{% endif %}{% if nome_fantasia %}&nome_fantasia={{ nome_fantasia|urlencode }}{% endif %}{% if cnpj %}&cnpj={{ cnpj }}{% endif %}{% if uf %}&uf={{ uf }}{% endif %}{% if municipio %}&municipio={{ municipio }}{% endif %}{% if situacao %}&situacao={{ situacao }}{% endif %}{% if simples %}&simples={{ simples }}{% endif %}{% if mei %}&mei={{ mei }}{% endif %}" aria-label="Página anterior"><i class="bi bi-chevron-left" aria-hidden="true"></i></a></li>
-                            {% else %}
-                            <li class="page-item disabled"><span class="page-link"><i class="bi bi-chevron-double-left" aria-hidden="true"></i></span></li>
-                            <li class="page-item disabled"><span class="page-link"><i class="bi bi-chevron-left" aria-hidden="true"></i></span></li>
-                            {% endif %}
-
-                            <li class="page-item active">
-                                <span class="page-link">
-                                    Página {{ page }} de {% if total_estimado %}+{{ total_paginas|format_number }}{% else %}{{ total_paginas|format_number }}{% endif %}
-                                </span>
-                            </li>
-
-                            {% if has_next %}
-                            <li class="page-item"><a class="page-link" href="?page={{ page|add:1 }}&ordem={{ ordem }}&a_partir_de={{ a_partir_de }}&last_cnpj={{ last_cnpj }}&last_razao={{ last_razao }}&dir=next{% if razao_social %}&razao_social={{ razao_social|urlencode }}{% endif %}{% if nome_fantasia %}&nome_fantasia={{ nome_fantasia|urlencode }}{% endif %}{% if cnpj %}&cnpj={{ cnpj }}{% endif %}{% if uf %}&uf={{ uf }}{% endif %}{% if municipio %}&municipio={{ municipio }}{% endif %}{% if situacao %}&situacao={{ situacao }}{% endif %}{% if simples %}&simples={{ simples }}{% endif %}{% if mei %}&mei={{ mei }}{% endif %}" aria-label="Próxima página"><i class="bi bi-chevron-right" aria-hidden="true"></i></a></li>
-                            {% else %}
-                            <li class="page-item disabled"><span class="page-link"><i class="bi bi-chevron-right" aria-hidden="true"></i></span></li>
-                            {% endif %}
-
-                            <!-- Ir para: sem cursor na querystring a view usa OFFSET com
-                                 enable_*scan desligado (25 s viraram 4-7 s) e, se o
-                                 statement_timeout de 8 s estourar, repete sem OFFSET e
-                                 mostra a primeira pagina com aviso. -->
-                            {% if total_paginas %}
-                            <li class="page-item consulta-ir-para">
-                                <form method="get" class="d-flex align-items-center gap-1">
-                                    <input type="hidden" name="ordem" value="{{ ordem }}">
-                                    {% if razao_social %}<input type="hidden" name="razao_social" value="{{ razao_social }}">{% endif %}
-                                    {% if nome_fantasia %}<input type="hidden" name="nome_fantasia" value="{{ nome_fantasia }}">{% endif %}
-                                    {% if cnpj %}<input type="hidden" name="cnpj" value="{{ cnpj }}">{% endif %}
-                                    {% if uf %}<input type="hidden" name="uf" value="{{ uf }}">{% endif %}
-                                    {% if municipio %}<input type="hidden" name="municipio" value="{{ municipio }}">{% endif %}
-                                    {% if situacao %}<input type="hidden" name="situacao" value="{{ situacao }}">{% endif %}
-                                    {% if simples %}<input type="hidden" name="simples" value="{{ simples }}">{% endif %}
-                                    {% if mei %}<input type="hidden" name="mei" value="{{ mei }}">{% endif %}
-                                    <input type="number" name="page" min="1" value="{{ page }}"
-                                           {% if not total_estimado %}max="{{ total_paginas }}"{% endif %}
-                                           class="form-control form-control-sm" style="width: 5.5rem"
-                                           aria-label="Ir para a página" title="Digite a página e clique em Ir">
-                                    <button type="submit" class="btn btn-sm btn-outline-secondary">Ir</button>
-                                </form>
-                            </li>
-                            {% endif %}
-                        </ul>
-                    </nav>
-                    {% endif %}
-
-                    <p class="consulta-mostrando">
-                        <i class="bi bi-clock" aria-hidden="true"></i>
-                        Mostrando {{ empresas|length }} de {% if total_estimado %}+100.000{% else %}{{ total|format_number }}{% endif %} empresas
-                    </p>
-                </div>
-            </section>
+        <div class="ui-results-list" id="lista-resultados">
+            {% include 'core/_lista_resultados.html' %}
         </div>
 
         <aside id="ui-details-panel" class="ui-details-panel" aria-label="Ficha cadastral" hidden>
@@ -385,3 +171,129 @@
     </div>
 </div>
 {% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    'use strict';
+    var form = document.getElementById('form-filtros-lista');
+    var chips = document.getElementById('lista-chips');
+    var resultados = document.getElementById('lista-resultados');
+    var statusEl = document.getElementById('lista-carregando');
+    if (!form || !chips || !resultados) return;
+
+    var timer = null;
+    var controller = null;
+
+    function parametros() {
+        var fd = new FormData(form);
+        var p = new URLSearchParams();
+        fd.forEach(function (valor, chave) {
+            if (chave !== 'parcial' && String(valor) !== '') {
+                p.append(chave, valor);
+            }
+        });
+        return p;
+    }
+
+    function urlPara(p, parcial) {
+        var u = new URL(form.getAttribute('action') || window.location.pathname,
+                        window.location.origin);
+        p.forEach(function (valor, chave) {
+            u.searchParams.append(chave, valor);
+        });
+        if (parcial) u.searchParams.set('parcial', '1');
+        return u.toString();
+    }
+
+    function carregando(ativo) {
+        resultados.classList.toggle('is-carregando', ativo);
+        resultados.setAttribute('aria-busy', ativo ? 'true' : 'false');
+        if (statusEl) statusEl.hidden = !ativo;
+    }
+
+    function atualizarCidades(municipios) {
+        var select = form.querySelector('select[name="municipio"]');
+        if (!select) return;
+        var atual = select.value;
+        select.innerHTML = '';
+        var todas = document.createElement('option');
+        todas.value = '';
+        todas.textContent = 'Todas';
+        select.appendChild(todas);
+        (municipios || []).forEach(function (m) {
+            var opt = document.createElement('option');
+            opt.value = m.cd_municipio;
+            opt.textContent = m.nome;
+            select.appendChild(opt);
+        });
+        var uf = form.querySelector('select[name="uf"]');
+        select.disabled = !(uf && uf.value);
+        var aindaExiste = Array.prototype.some.call(select.options, function (o) {
+            return o.value === atual;
+        });
+        select.value = aindaExiste ? atual : '';
+    }
+
+    function atualizar() {
+        var p = parametros();
+        if (controller) controller.abort();
+        controller = new AbortController();
+        var falhou = false;
+        carregando(true);
+        fetch(urlPara(p, true), {
+            method: 'GET',
+            credentials: 'same-origin',
+            headers: {'X-Requested-With': 'XMLHttpRequest'},
+            signal: controller.signal,
+        }).then(function (resp) {
+            if (!resp.ok) {
+                window.location.href = urlPara(p, false);
+                throw new Error('HTTP ' + resp.status);
+            }
+            return resp.json();
+        }).then(function (dados) {
+            chips.innerHTML = dados.chips || '';
+            resultados.innerHTML = dados.resultados || '';
+            atualizarCidades(dados.municipios || []);
+            history.replaceState(null, '', urlPara(p, false));
+        }).catch(function (err) {
+            if (err && err.name === 'AbortError') return;
+            falhou = true;
+            if (statusEl) {
+                statusEl.hidden = false;
+                statusEl.textContent = 'Não foi possível atualizar a lista. '
+                    + 'Use “Buscar empresas” novamente.';
+            }
+        }).finally(function () {
+            resultados.classList.remove('is-carregando');
+            resultados.setAttribute('aria-busy', 'false');
+            if (!falhou && statusEl) statusEl.hidden = true;
+        });
+    }
+
+    function agendar() {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(atualizar, 350);
+    }
+
+    form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        window.clearTimeout(timer);
+        atualizar();
+    });
+
+    form.addEventListener('change', function (ev) {
+        var alvo = ev.target;
+        if (!alvo || !alvo.matches('select')) return;
+        if (!['uf', 'municipio', 'situacao', 'simples', 'mei', 'ordem'].includes(alvo.name)) return;
+        if (alvo.name === 'uf') {
+            var cidade = form.querySelector('select[name="municipio"]');
+            if (cidade) cidade.value = '';
+        }
+        agendar();
+    });
+})();
+</script>
+{% endblock %}
+

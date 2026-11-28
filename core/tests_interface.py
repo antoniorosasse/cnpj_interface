@@ -22,6 +22,10 @@ def ler(caminho):
     return (BASE / caminho).read_text(encoding='utf-8')
 
 
+def ler_varios(*caminhos):
+    return '\n'.join(ler(c) for c in caminhos)
+
+
 class BaseShellTests(SimpleTestCase):
     def render_base(self):
         request = RequestFactory().get('/', HTTP_HOST='localhost')
@@ -51,7 +55,8 @@ class BaseShellTests(SimpleTestCase):
 
 class ListaContractTests(SimpleTestCase):
     def test_campos_do_formulario(self):
-        html = ler('core/templates/core/lista.html')
+        html = ler_varios('core/templates/core/lista.html',
+                          'core/templates/core/_lista_resultados.html')
         for campo in (
             'razao_social', 'nome_fantasia', 'cnpj', 'uf', 'municipio',
             'situacao', 'simples', 'mei', 'ordem', 'page',
@@ -61,7 +66,9 @@ class ListaContractTests(SimpleTestCase):
             self.assertIn(parametro, html)
 
     def test_hooks_do_painel_e_da_tabela(self):
-        html = ler('core/templates/core/lista.html')
+        html = ler_varios('core/templates/core/lista.html',
+                          'core/templates/core/_lista_chips.html',
+                          'core/templates/core/_lista_resultados.html')
         for hook in (
             'id="ui-results-layout"', 'ui-results-list', 'ui-results-table',
             'id="ui-details-panel"', 'id="ui-details-content"',
@@ -118,7 +125,8 @@ class EstatisticasContractTests(SimpleTestCase):
             self.assertIn(hook, html)
 
     def test_graficos_usam_contexto_real(self):
-        html = ler('core/templates/core/estatisticas.html')
+        html = ler_varios('core/templates/core/estatisticas.html',
+                          'core/templates/core/_estatisticas_resultado.html')
         for chave in ('portes', 'top_cnaes', 'por_ano'):
             self.assertIn(chave, html)
 
@@ -128,7 +136,8 @@ class EstatisticasContractTests(SimpleTestCase):
             self.assertNotIn(proibido, html)
 
     def test_carrega_js_e_dados_dos_graficos(self):
-        html = ler('core/templates/core/estatisticas.html')
+        html = ler_varios('core/templates/core/estatisticas.html',
+                          'core/templates/core/_estatisticas_resultado.html')
         for hook in ('portal-inteligencia.js', 'intel-donut', 'data-porte-total',
                      'data-ano', 'data-total'):
             self.assertIn(hook, html)

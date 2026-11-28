@@ -146,17 +146,26 @@
         }
 
         desenhar();
-
-        var timer = null;
-        window.addEventListener('resize', function () {
-            window.clearTimeout(timer);
-            timer = window.setTimeout(desenhar, 150);
-        });
     }
 
     function iniciar() {
         renderDonut();
         renderArea();
+    }
+
+    // Exposto para a atualizacao parcial (AJAX) da pagina de estatisticas
+    // redesenhar os graficos depois de trocar o bloco de resultados.
+    window.__intelRender = iniciar;
+
+    if (!window.__intelResizeBound) {
+        window.__intelResizeBound = true;
+        var timer = null;
+        window.addEventListener('resize', function () {
+            window.clearTimeout(timer);
+            timer = window.setTimeout(function () {
+                if (window.__intelRender) window.__intelRender();
+            }, 150);
+        });
     }
 
     if (document.readyState === 'loading') {

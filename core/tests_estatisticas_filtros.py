@@ -45,3 +45,14 @@ class FiltrosDoRequestTests(SimpleTestCase):
         })
         self.assertEqual(filtros_do_request(req)['cnaes'],
                          [1091102, 4711302, 4721101])
+
+    def test_url_pdf_leva_varios_cnaes(self):
+        from core.views import _url_pdf_estatisticas
+        url = _url_pdf_estatisticas({
+            'uf': 'SC', 'cidade': None, 'cnaes': [4711302, 1091102],
+            'situacao': None, 'porte': None,
+        })
+        self.assertIn('/estatisticas/pdf/?', url)
+        self.assertIn('cnae=4711302', url)
+        self.assertIn('cnae=1091102', url)
+        self.assertIn('uf=SC', url)
