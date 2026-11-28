@@ -9,7 +9,7 @@
 --      servindo o site (SELECT em < 5 ms) durante todo o calculo.
 --   2. No fim, dentro da MESMA transacao, as duas tabelas trocam de nome
 --      (ALTER TABLE ... RENAME). O lock exclusivo da tabela publica existe
---      apenas por alguns milissegundos, na troca - nao pelos 11 minutos.
+--      apenas por alguns milissegundos, na troca - nao pelos 40 minutos.
 --   3. A tabela antiga e dropada no fim (a sequence e os indices dela vao
 --      junto). Sequence e indices da tabela nova sao renomeados para os
 --      nomes historicos (c_estatisticas_totais_id_seq,
@@ -21,7 +21,7 @@
 -- Aplicar (idempotente, nao apaga a tabela publica):
 --   psql -U arosasse -d bancocnpj -f sql/estatisticas_totais.sql
 -- Rodar o recalculo fora do request:
---   python manage.py recalcular_totais          (~11 min na base de 74,4 M)
+--   python manage.py recalcular_totais          (~40 min na base de 74,4 M)
 --   python manage.py recalcular_totais --status
 
 BEGIN;
@@ -417,7 +417,7 @@ BEGIN
     FROM c_socios;
 
     -- =======================================================================
-    -- 11. Troca atomica (lock exclusivo por milissegundos, nao por 11 min)
+    -- 11. Troca atomica (lock exclusivo por milissegundos, nao por 40 min)
     --     Em todo statement existe uma tabela chamada c_estatisticas_totais,
     --     para nao haver janela em que o nome nao resolva.
     -- =======================================================================

@@ -1928,7 +1928,7 @@ def estatisticas(request):
             recalculo = status_recalculo(conn)
 
             if not linhas and recalculo is not None and not recalculo['ativo']:
-                # Base vazia (carga inicial): o recalculo leva ~11 min e nao
+                # Base vazia (carga inicial): o recalculo leva ~40 min e nao
                 # pode rodar dentro do request (estoura o timeout de 300 s do
                 # gunicorn/nginx). Dispara em background; a pagina avisa e se
                 # atualiza sozinha.
@@ -2132,7 +2132,7 @@ def recalcular_totais_banco():
     """
     Chama a SP de recalculo direto na conexao do request.
 
-    NAO use em view: a SP leva ~11 min na base de 74,4 M e estoura o timeout
+    NAO use em view: a SP leva ~40 min na base de 74,4 M e estoura o timeout
     de 300 s do gunicorn/nginx. O caminho normal e `manage.py
     recalcular_totais` (disparado em background pela view do botao).
     """
@@ -2154,7 +2154,7 @@ def recalcular_totais(request):
     Dispara o recalculo dos totais em segundo plano.
 
     A SP troca as tabelas por RENAME (a pagina nunca fica sem dados), mas o
-    calculo leva ~11 min - nao pode rodar dentro do request. Quem faz o
+    calculo leva ~40 min - nao pode rodar dentro do request. Quem faz o
     trabalho e o management command `recalcular_totais`, que grava o status
     em c_estatisticas_recalculo.
     """
@@ -2193,7 +2193,7 @@ def recalcular_totais(request):
         iniciar_recalculo_background()
         messages.success(
             request,
-            'Recalculo iniciado em segundo plano (cerca de 11 minutos nesta base). '
+            'Recalculo iniciado em segundo plano (cerca de 40 minutos nesta base). '
             'Os numeros atuais continuam no ar ate a troca das tabelas, no fim.',
         )
     except Exception as exc:

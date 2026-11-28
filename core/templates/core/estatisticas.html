@@ -40,7 +40,7 @@
                 <i class="bi bi-speedometer2" aria-hidden="true"></i> Estatísticas de Carga
             </a>
             {% endif %}
-            <form method="post" action="{% url 'core:recalcular_totais' %}" class="intel-recalc" onsubmit="return confirm('Deseja recalcular todos os totais do banco? O calculo leva cerca de 24 minutos nesta base (74,4 M de estabelecimentos) e roda em segundo plano: os numeros atuais continuam no ar ate a troca das tabelas, no fim.');">
+            <form method="post" action="{% url 'core:recalcular_totais' %}" class="intel-recalc" onsubmit="return confirm('Deseja recalcular todos os totais do banco? O calculo leva cerca de 40 minutos nesta base (74,4 M de estabelecimentos) e roda em segundo plano: os numeros atuais continuam no ar ate a troca das tabelas, no fim.');">
                 {% csrf_token %}
                 <button type="submit" class="btn btn-warning"{% if recalculo.ativo %} disabled title="Recalculo em andamento"{% endif %}>
                     {% if recalculo.ativo %}
@@ -74,7 +74,7 @@
             <strong>Recalculando os totais em segundo plano.</strong>
             Os numeros abaixo sao os do ultimo recalculo concluido e continuam no ar
             ate a troca das tabelas, no fim do calculo. A pagina se atualiza sozinha.
-            <span class="ui-muted">Leva cerca de 24 minutos nesta base (74,4 M de estabelecimentos).</span>
+            <span class="ui-muted">Leva cerca de 40 minutos nesta base (74,4 M de estabelecimentos).</span>
         </div>
     </div>
     {% elif recalculo.status == 'erro' and user.is_superuser %}
@@ -865,7 +865,7 @@
 {% endif %}
 {% if recalculo.ativo %}
 <script>
-    // O recalculo roda em outro processo (~24 min): recarrega a cada 15 s
+    // O recalculo roda em outro processo (~40 min): recarrega a cada 15 s
     // para trocar o aviso pelo resultado quando ele terminar.
     setTimeout(function () { window.location.reload(); }, 15000);
 </script>
