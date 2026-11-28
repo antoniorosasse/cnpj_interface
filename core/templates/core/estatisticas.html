@@ -114,7 +114,7 @@
             <div class="intel-filtros__campos">
                 <label class="intel-filtros__campo">
                     <span>Estado</span>
-                    <select name="uf" class="form-select form-select-sm">
+                    <select name="uf" class="form-select form-select-sm" onchange="this.form.elements['cidade'].value=''; this.form.submit()">
                         <option value="">Todos</option>
                         {% for u in opcoes.ufs %}
                         <option value="{{ u.uf }}"{% if filtros.uf == u.uf %} selected{% endif %}>{{ u.uf }}</option>
@@ -124,7 +124,7 @@
 
                 <label class="intel-filtros__campo">
                     <span>Cidade</span>
-                    <select name="cidade" class="form-select form-select-sm"{% if not filtros.uf %} disabled{% endif %}>
+                    <select name="cidade" class="form-select form-select-sm" onchange="this.form.submit()"{% if not filtros.uf %} disabled{% endif %}>
                         {% if filtros.uf %}
                         <option value="">Todas</option>
                         {% for c in opcoes.cidades %}
