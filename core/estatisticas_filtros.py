@@ -275,7 +275,7 @@ def _stats_cidade(conn, filtros):
             bparams.append(filtros['situacao'])
         bwhere = ' AND '.join(base)
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute('SET statement_timeout = 30000')
+            cur.execute('SET statement_timeout = 60000')
             try:
                 cur.execute(f"""
                     SELECT e.cnae_principal AS cnae, c.nm_cnae, COUNT(*) AS total
@@ -393,7 +393,7 @@ def _stats_cnae(conn, filtros):
             bparams.append(filtros['situacao'])
         bwhere = ' AND '.join(base)
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute('SET statement_timeout = 30000')
+            cur.execute('SET statement_timeout = 60000')
             try:
                 cur.execute(f"""
                     SELECT e.municipio AS codigo, m.municipio AS nome,
