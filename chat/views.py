@@ -161,9 +161,77 @@ def _contexto_geo_da_conversa(conversa):
     return None
 
 
+def _enriquecer_datas(colunas, rows):
+    """Acrescenta dt_ini/dt_sit_cadastro para as linhas de listagem.
+
+    A tabela do chat mostra data de ativacao e data da situacao cadastral
+    (com o tempo AA MM calculado no cliente). O SQL gerado pelo LLM nem
+    sempre seleciona essas duas colunas; para nao depender do prompt, busca
+    as datas pelo CNPJ completo das linhas retornadas. Uma unica consulta
+    auxiliar pequena, sem contar pesquisa.
+    """
+    colunas = list(colunas or [])
+    rows = [dict(r) for r in (rows or [])]
+    if not rows or 'cnpj_completo' not in colunas:
+        return colunas, rows
+
+    alvos = {}
+    for row in rows:
+        digitos = re.sub(r'\D', '', str(row.get('cnpj_completo') or ''))
+        if len(digitos) == 14:
+            alvos[digitos] = (digitos[:8], digitos[8:12], digitos[12:])
+    if not alvos:
+        return colunas, rows
+
+    conn = None
+    dados = {}
+    try:
+        from core.views import get_postgres_connection
+        conn = get_postgres_connection()
+        with conn.cursor() as cur:
+            valores = ', '.join(['(%s, %s, %s)'] * len(alvos))
+            params = []
+            for chave in alvos.values():
+                params.extend(chave)
+            cur.execute(
+                "SELECT e.cnpj_basico || e.cnpj_ordem || e.cnpj_dv AS cnpj_completo, "
+                "       e.dt_ini, e.dt_sit_cadastro "
+                "  FROM c_estabelecimentos e "
+                "  JOIN (VALUES " + valores + ") v(cnpj_basico, cnpj_ordem, cnpj_dv) "
+                "    ON e.cnpj_basico = v.cnpj_basico "
+                "   AND e.cnpj_ordem = v.cnpj_ordem "
+                "   AND e.cnpj_dv = v.cnpj_dv",
+                params)
+            for r in cur.fetchall():
+                dados[r[0]] = {'dt_ini': r[1], 'dt_sit_cadastro': r[2]}
+    except Exception:
+        logger.exception('Falha ao enriquecer datas do resultado do chat')
+    finally:
+        if conn:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+    if not dados:
+        return colunas, rows
+    for coluna in ('dt_ini', 'dt_sit_cadastro'):
+        if coluna not in colunas:
+            colunas.append(coluna)
+    for row in rows:
+        digitos = re.sub(r'\D', '', str(row.get('cnpj_completo') or ''))
+        datas = dados.get(digitos)
+        if datas:
+            row['dt_ini'] = datas['dt_ini']
+            row['dt_sit_cadastro'] = datas['dt_sit_cadastro']
+    return colunas, rows
+
+
 def _resposta_proximidade(cid, pergunta, consulta):
     """Salva as mensagens e devolve o JSON da consulta de proximidade."""
     if consulta.get('ok'):
+        consulta['colunas'], consulta['rows'] = _enriquecer_datas(
+            consulta.get('colunas'), consulta.get('rows'))
         repo.adicionar_mensagem(cid, 'user', pergunta)
         repo.adicionar_mensagem(
             cid,
@@ -492,6 +560,11 @@ def chat_api_view(request):
             validation = geracao2['validation']  # mantém o original para os metadados
             sql_executado = validation2_com_vetor.sql
             execucao = executar_sql(validation2_com_vetor)
+
+    # Datas de ativacao/situacao para a tabela do painel (independe do LLM).
+    if execucao.get('ok') and execucao.get('rows'):
+        execucao['colunas'], execucao['rows'] = _enriquecer_datas(
+            execucao.get('colunas'), execucao.get('rows'))
 
     # --- 3) gera texto natural (so se houve dados) ---
     resposta_texto = ''

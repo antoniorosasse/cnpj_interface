@@ -4,7 +4,7 @@
 {% block title %}Chat IA — BusqueCNPJ{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'css/portal-inteligencia.css' %}?v=20261128d">
+<link rel="stylesheet" href="{% static 'css/portal-inteligencia.css' %}?v=20261129b">
 {% endblock %}
 
 {% block content %}
@@ -171,7 +171,8 @@
                         <i class="bi bi-filetype-json" aria-hidden="true"></i> JSON
                     </a>
                     <a href="{% url 'exportacao:exportar_chat_completo' %}?formato=csv"
-                       class="btn btn-sm btn-outline-secondary" rel="nofollow"
+                       class="btn btn-sm btn-outline-secondary" rel="nofollow noopener"
+                       target="_blank"
                        title="Exportar a lista completa em background (admin: até 500 mil; clientes: até 50 mil, com créditos)">
                         <i class="bi bi-cloud-arrow-down" aria-hidden="true"></i> Exportar tudo
                     </a>
@@ -200,7 +201,8 @@
             <i class="bi bi-filetype-json" aria-hidden="true"></i> JSON
         </a>
         <a href="{% url 'exportacao:exportar_chat_completo' %}?formato=csv"
-           class="btn btn-outline-secondary" rel="nofollow"
+           class="btn btn-outline-secondary" rel="nofollow noopener"
+           target="_blank"
            title="Exportar a lista completa em background">
             <i class="bi bi-cloud-arrow-down"></i> Exportar tudo
         </a>
@@ -264,11 +266,20 @@
 
     // Leva o painel para o FIM do ultimo resultado (o topo do item pode
     // ficar cortado quando a tabela e maior que a area visivel do painel).
+    function rolarTabelasParaFim() {
+        if (!painelEl) return;
+        const wrappers = painelEl.querySelectorAll('.tabela-wrapper');
+        wrappers.forEach(function (wrapper) {
+            wrapper.scrollTop = wrapper.scrollHeight;
+        });
+    }
+
     function rolarParaUltimoResultado() {
         if (!painelEl) return;
         const itens = painelEl.querySelectorAll('.chat-panel__item');
         if (!itens.length) return;
         window.requestAnimationFrame(function () {
+            rolarTabelasParaFim();
             painelEl.scrollTop = painelEl.scrollHeight;
         });
     }
@@ -353,29 +364,12 @@
     // pelo titulo em negrito e ve a resposta ao lado).
     function alinharPerguntaResultado() {
         if (!painelEl || !threadEl) return;
-        const perguntas = threadEl.querySelectorAll('.turno.user');
-        const itens = painelEl.querySelectorAll('.chat-panel__item');
-        if (!perguntas.length || !itens.length) { rolarThreadParaFim(); return; }
-        const pergunta = perguntas[perguntas.length - 1];
-        const item = itens[itens.length - 1];
         window.requestAnimationFrame(function () {
-            // Se a coluna da conversa ficou atras da topbar, traz de volta.
-            const topbarH = parseFloat(getComputedStyle(document.documentElement)
-                .getPropertyValue('--p-topbar-h')) || 66;
-            const rectInicial = threadEl.getBoundingClientRect();
-            if (rectInicial.top < topbarH) {
-                window.scrollBy(0, rectInicial.top - topbarH);
-            }
-            // 1) o resultado novo comeca no topo do painel (o titulo da
-            //    pergunta nao fica escondido atras do cabecalho).
-            const rectPainel = painelEl.getBoundingClientRect();
-            painelEl.scrollTop += item.getBoundingClientRect().top
-                - rectPainel.top - 4;
-            // 2) desloca a conversa (nao o painel) para a pergunta ficar na
-            //    mesma altura do bloco de resultado; se nao houver historico
-            //    suficiente acima, o navegador limita no topo.
-            threadEl.scrollTop += pergunta.getBoundingClientRect().top
-                - item.getBoundingClientRect().top;
+            // Resultado do lado direito no FIM: mostra a ultima linha da
+            // tabela e o fim do bloco (o topo continua acessivel rolando).
+            rolarTabelasParaFim();
+            painelEl.scrollTop = painelEl.scrollHeight;
+            rolarThreadParaFim();
         });
     }
 
@@ -615,11 +609,12 @@
     }
 
     // --------------------------------------------------------
-    // Tempo de abertura: coluna calculada no cliente (A1).
-    // O chat devolve dt_ini como 'aaaa-mm-dd' (SQL) ou 'dd/mm/aaaa'
-    // (proximidade). A coluna extra mostra "3A 5M" ao lado da data.
+    // Tempo (AA MM): colunas calculadas no cliente.
+    // dt_ini = data de ativacao; dt_sit_cadastro = data da situacao
+    // cadastral (inclusive baixa). O backend devolve ISO ou dd/mm/aaaa.
     // --------------------------------------------------------
     const COLUNAS_ABERTURA = ['dt_ini', 'data_abertura', 'dt_abertura', 'dt_inicio_atividade'];
+    const COLUNAS_SITUACAO = ['dt_sit_cadastro', 'data_situacao', 'dt_situacao'];
 
     function lerData(valor) {
         if (valor === null || valor === undefined) return null;
@@ -647,25 +642,46 @@
         return anos + 'A ' + meses + 'M';
     }
 
-    // Devolve colunas/rows com "tempo_abertura" logo depois da coluna de
-    // data de abertura (quando existe). O store/export usa este resultado.
+    // Devolve colunas/rows com "tempo_abertura" e "tempo_situacao" logo
+    // depois das respectivas datas. O store/export usa este resultado.
     function prepararColunasTabela(colunas, rows) {
         let colunaAbertura = null;
+        let colunaSituacao = null;
         for (const c of colunas) {
-            if (COLUNAS_ABERTURA.indexOf(String(c).toLowerCase()) !== -1) {
+            const low = String(c).toLowerCase();
+            if (!colunaAbertura && COLUNAS_ABERTURA.indexOf(low) !== -1) {
                 colunaAbertura = c;
-                break;
+            }
+            if (!colunaSituacao && COLUNAS_SITUACAO.indexOf(low) !== -1) {
+                colunaSituacao = c;
             }
         }
-        if (!colunaAbertura) return { colunas: colunas, rows: rows, colunaAbertura: null };
-        const colunasNovas = colunas.slice();
-        colunasNovas.splice(colunas.indexOf(colunaAbertura) + 1, 0, 'tempo_abertura');
+        if (!colunaAbertura && !colunaSituacao) {
+            return { colunas: colunas, rows: rows,
+                     colunaAbertura: null, colunaSituacao: null };
+        }
+        const colunasNovas = [];
+        colunas.forEach(function (c) {
+            colunasNovas.push(c);
+            const low = String(c).toLowerCase();
+            if (colunaAbertura && c === colunaAbertura) {
+                colunasNovas.push('tempo_abertura');
+            } else if (colunaSituacao && c === colunaSituacao) {
+                colunasNovas.push('tempo_situacao');
+            }
+        });
         const rowsNovas = rows.map(function (linha) {
             const copia = Object.assign({}, linha);
-            copia.tempo_abertura = tempoDeAbertura(linha[colunaAbertura]);
+            if (colunaAbertura) {
+                copia.tempo_abertura = tempoDeAbertura(linha[colunaAbertura]);
+            }
+            if (colunaSituacao) {
+                copia.tempo_situacao = tempoDeAbertura(linha[colunaSituacao]);
+            }
             return copia;
         });
-        return { colunas: colunasNovas, rows: rowsNovas, colunaAbertura: colunaAbertura };
+        return { colunas: colunasNovas, rows: rowsNovas,
+                 colunaAbertura: colunaAbertura, colunaSituacao: colunaSituacao };
     }
 
     // --------------------------------------------------------
@@ -675,7 +691,7 @@
         if (valor === null || valor === undefined) return '';
         const texto = String(valor);
         const c = String(coluna || '').toLowerCase();
-        if (c === 'tempo_abertura') {
+        if (c === 'tempo_abertura' || c === 'tempo_situacao') {
             const m = texto.match(/^(\d+)A(?:\s+(\d+)M)?$/);
             if (m) return String(Number(m[1]) * 12 + Number(m[2] || 0));
         }
@@ -760,7 +776,9 @@
         const colunasTabela = tabela.colunas;
         const rowsTabela = tabela.rows;
 
-        // Gera um id unico para esta tabela e guarda colunas/rows
+        // Gera um id unico para esta tabela e guarda TODAS as colunas/rows;
+        // a tabela continua com o limite da consulta (normalmente 100), mas
+        // o wrapper tem altura fixa e rola no fim do resultado.
         const idTabela = 'tabela-' + (++tabelaIdx);
         tabelaStore[idTabela] = { colunas: colunasTabela, rows: rowsTabela };
 
@@ -773,6 +791,7 @@
         html += `<button type="button" class="btn btn-sm btn-outline-secondary" data-tabela-fim title="Ir para o final da tabela"><i class="bi bi-arrow-down"></i> Final</button>`;
         html += `<button type="button" class="btn btn-sm btn-outline-secondary" data-baixar="csv" data-tabela-id="${idTabela}" title="Baixar esta tabela em CSV (dados já carregados; não consome crédito)"><i class="bi bi-filetype-csv"></i> CSV</button>`;
         html += `<button type="button" class="btn btn-sm btn-outline-secondary" data-baixar="json" data-tabela-id="${idTabela}" title="Baixar esta tabela em JSON (dados já carregados; não consome crédito)"><i class="bi bi-filetype-json"></i> JSON</button>`;
+        html += `<span class="tabela-controles__info" title="Linhas carregadas na tabela">${fmtNum.format(rowsTabela.length)} linha(s)</span>`;
         html += `</div>`;
         html += `<div class="d-flex justify-content-end mb-2">`;
         html += `<button type="button" class="btn btn-sm btn-outline-secondary" `;
@@ -786,16 +805,18 @@
         const TITULOS_COLUNAS = {
             cnpj_completo: 'CNPJ',
             qtd_estabelecimentos: 'Estabelecimentos',
-            dt_ini: 'Data Abertura',
-            tempo_abertura: 'Tempo de abertura',
+            dt_ini: 'Data de ativação',
+            dt_sit_cadastro: 'Data da situação',
+            tempo_abertura: 'Tempo de ativação (AA MM)',
+            tempo_situacao: 'Tempo da situação (AA MM)',
         };
         // Nome da coluna como rotulo: tira o underscore (cnpj_basico -> cnpj basico)
         function labelColuna(c) {
             return TITULOS_COLUNAS[c] || String(c).replace(/_/g, ' ');
         }
         colunasTabela.forEach(function (c, idx) {
-            const titulo = c === 'tempo_abertura'
-                ? 'Tempo desde a data de abertura (anos e meses completos)'
+            const titulo = (c === 'tempo_abertura' || c === 'tempo_situacao')
+                ? 'Tempo em anos e meses completos desde a data'
                 : 'Clique para ordenar por esta coluna';
             html += `<th class="th-ordenavel" data-sort-idx="${idx}" `
                 + `data-tabela-id="${idTabela}" role="button" tabindex="0" `
@@ -835,7 +856,10 @@
                     html += `<td${rotulo} class="sis-num" data-row-idx="${rowIdx}" data-valor="${escaparHtml(chaveOrdenacao(row[c], c))}"${titulo}>${tempo ? escaparHtml(tempo) : '&mdash;'}</td>`;
                 } else {
                     const vFmt = formatarValorColuna(row[c], c);
-                    html += `<td${rotulo} data-row-idx="${rowIdx}" data-valor="${escaparHtml(chaveOrdenacao(row[c], c))}">${vFmt === null ? '<em>null</em>' : escaparHtml(vFmt)}</td>`;
+                    const low = String(c).toLowerCase();
+                    const ehData = COLUNAS_ABERTURA.indexOf(low) !== -1
+                        || COLUNAS_SITUACAO.indexOf(low) !== -1;
+                    html += `<td${rotulo} data-row-idx="${rowIdx}" data-valor="${escaparHtml(chaveOrdenacao(row[c], c))}">${vFmt === null ? (ehData ? '&mdash;' : '<em>null</em>') : escaparHtml(vFmt)}</td>`;
                 }
             }
             html += '</tr>';

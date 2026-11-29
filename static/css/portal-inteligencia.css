@@ -156,7 +156,8 @@
 .chat-page .chat-panel .resultado-historico { margin: 0; }
 .chat-page .chat-panel .resultado-historico .card { margin-top: 0 !important; }
 .chat-page .chat-panel .tabela-wrapper {
-    max-height: calc(100vh - 360px);
+    /* 9-10 linhas visiveis; o restante rola dentro do wrapper. */
+    max-height: min(460px, calc(100vh - 360px));
     max-width: 100%;
     overflow: auto;
     overflow-x: auto;
@@ -171,10 +172,17 @@
 .chat-page .chat-panel .tabela-wrapper td { white-space: nowrap; }
 .chat-page .tabela-controles {
     display: flex;
+    align-items: center;
     gap: .4rem;
     margin-bottom: .5rem;
 }
 .chat-page .tabela-controles .btn { font-size: .72rem; }
+.chat-page .tabela-controles__info {
+    margin-left: auto;
+    color: var(--p-muted);
+    font-size: .72rem;
+    white-space: nowrap;
+}
 .chat-page .chat-panel .resposta-natural { max-width: none; }
 
 .chat-page:not(.chat-wide) .chat-workspace { display: block; }
