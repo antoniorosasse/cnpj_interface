@@ -265,9 +265,11 @@
     // Funcao reutilizada pela pagina (20 resultados) e pelo botao "mostrar
     // todos" (recorte filtrado completo, sob demanda).
     var camadaPagina = L.featureGroup();
+    var gruposPagina = [];
 
     function desenharPontos(pontos) {
         camadaPagina.clearLayers();
+        gruposPagina = [];
         var grupos = {};
         (pontos || []).forEach(function (ponto) {
             var lat = Number(ponto.lat);
@@ -284,6 +286,8 @@
         Object.keys(grupos).forEach(function (chave) {
             var grupo = grupos[chave];
             var n = grupo.itens.length;
+            var indiceGrupoPagina = gruposPagina.length;
+            gruposPagina.push(grupo);
             var titulo = grupo.itens[0].endereco || 'CEP sem logradouro';
 
             // Precisao do ponto: endereco (CNEFE), rua (media da rua no CEP) ou
@@ -302,13 +306,20 @@
                     '<span class="prox-mapa__popup-meta">' + esc(cnpj(ponto.cnpj)) +
                     ' · ' + km(ponto.km) + '</span></li>';
             }).join('');
-            if (n > 8) itens += '<li class="prox-mapa__popup-mais">e mais ' + (n - 8) + '</li>';
+            if (n > 8) {
+                itens += '<li class="prox-mapa__popup-mais">e mais ' + (n - 8) +
+                    ' — clique em Ver todas</li>';
+            }
 
+            var acao = n > 1
+                ? '<button type="button" class="prox-mapa__popup-link btn btn-sm btn-primary"' +
+                  ' data-grupo-pagina="' + indiceGrupoPagina + '">Ver todas as ' +
+                  fmt(n) + ' empresas</button>'
+                : '<a class="prox-mapa__popup-link" href="#prox-resultados-titulo">' +
+                  '<i class="bi bi-list-ul" aria-hidden="true"></i> Ver lista de empresas</a>';
             var conteudo = '<div class="prox-mapa__popup"><strong>' + esc(titulo) + '</strong>' +
                 '<p>' + fmt(n) + (n > 1 ? ' empresas' : ' empresa') + ' · ' + km(grupo.km) +
-                ' · ' + rotuloPrecisao + '</p><ul>' + itens + '</ul>' +
-                '<a class="prox-mapa__popup-link" href="#prox-resultados-titulo">' +
-                '<i class="bi bi-list-ul" aria-hidden="true"></i> Ver lista de empresas</a></div>';
+                ' · ' + rotuloPrecisao + '</p><ul>' + itens + '</ul>' + acao + '</div>';
 
             var tamanho = Math.round(Math.min(38, 24 + Math.log(n + 1) / Math.LN2 * 3));
             var iconeResultado = L.divIcon({
@@ -317,7 +328,7 @@
                 iconSize: [tamanho, tamanho],
                 iconAnchor: [tamanho / 2, tamanho]
             });
-            camadaPagina.addLayer(L.marker([grupo.lat, grupo.lon], {
+            var marca = L.marker([grupo.lat, grupo.lon], {
                 icon: iconeResultado,
                 zIndexOffset: 1000,
                 title: fmt(n) + (n > 1 ? ' empresas' : ' empresa') + ' · ' + km(grupo.km)
@@ -325,7 +336,15 @@
                 fmt(n) + (n > 1 ? ' empresas' : ' empresa') + ' · ' + km(grupo.km) +
                 ' · ' + rotuloPrecisao,
                 { direction: 'top', offset: [0, -tamanho] }
-            ).bindPopup(conteudo));
+            );
+            if (n > 8) {
+                // Grupo grande: abre direto o painel com TODAS as empresas,
+                // sem a lista curta de 8 + "e mais N".
+                marca.on('click', function () { abrirPainelPagina(indiceGrupoPagina); });
+            } else {
+                marca.bindPopup(conteudo, { maxHeight: 240 });
+            }
+            camadaPagina.addLayer(marca);
         });
         camadaPagina.addTo(mapa);
     }
@@ -673,28 +692,23 @@
 
     // Painel flutuante com TODAS as empresas do grupo. Os dados ja vieram na
     // consulta da area visivel: abrir a lista nao conta consulta nova.
-    function abrirPainelGrupo(indice) {
-        var grupo = itensPorGrupo[indice];
+    function mostrarPainelItens(itens, kmRef, linkHref, ocultarLink) {
         var painel = document.getElementById('prox-painel');
-        if (!grupo || !painel) return;
-        var n = grupo.itens.length;
+        if (!painel || !itens || !itens.length) return;
+        var n = itens.length;
         var contagem = document.getElementById('prox-painel-contagem');
         var filtro = document.getElementById('prox-painel-filtro');
         var lista = document.getElementById('prox-painel-lista');
         var link = document.getElementById('prox-painel-link');
-        // Nao mexa no texto do titulo: ele contem o <span> da contagem.
         if (contagem) {
-            contagem.textContent = '(' + fmt(n) + (n > 1 ? ' em ' : ' em ') +
-                km(grupo.itens[0].km) + ')';
+            contagem.textContent = '(' + fmt(n) + ' em ' + km(kmRef || itens[0].km) + ')';
         }
-        // Sem km/precisao em cada linha: todas estao no MESMO ponto.
-        var linhas = grupo.itens.map(function (item) {
+        var linhas = itens.map(function (item) {
             return '<li><a href="' + esc(item.url) + '" target="_blank" rel="noopener">' +
                 esc(item.nome) + '</a><span class="prox-mapa__popup-meta">' +
                 esc(cnpj(item.cnpj)) + '</span></li>';
         }).join('');
         lista.innerHTML = linhas;
-        // Filtro simples quando a lista e grande (56 nomes nao caem na tela).
         if (filtro) {
             filtro.hidden = n <= 12;
             filtro.value = '';
@@ -706,10 +720,26 @@
                 });
             };
         }
-        if (link) link.href = '/proximidade/?' + (grupo.consulta || '');
+        if (link) {
+            link.hidden = !!ocultarLink;
+            if (!ocultarLink) link.href = linkHref || '#prox-resultados-titulo';
+        }
         mapa.closePopup();
         painel.hidden = false;
         if (filtro && !filtro.hidden) filtro.focus();
+    }
+
+    function abrirPainelGrupo(indice) {
+        var grupo = itensPorGrupo[indice];
+        if (!grupo) return;
+        mostrarPainelItens(grupo.itens, grupo.itens[0].km,
+            '/proximidade/?' + (grupo.consulta || ''), false);
+    }
+
+    function abrirPainelPagina(indice) {
+        var grupo = gruposPagina[indice];
+        if (!grupo) return;
+        mostrarPainelItens(grupo.itens, grupo.km, '#prox-resultados-titulo', true);
     }
 
     (function ligarFecharPainel() {
@@ -724,6 +754,13 @@
 
     el.addEventListener('click', function (evento) {
         var alvo = evento.target;
+        var botaoPagina = alvo && alvo.closest
+            ? alvo.closest('[data-grupo-pagina]') : null;
+        if (botaoPagina) {
+            evento.preventDefault();
+            abrirPainelPagina(Number(botaoPagina.getAttribute('data-grupo-pagina')));
+            return;
+        }
         var botao = alvo && alvo.closest ? alvo.closest('[data-grupo]') : null;
         if (!botao) return;
         evento.preventDefault();
