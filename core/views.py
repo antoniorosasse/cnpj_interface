@@ -49,6 +49,7 @@ from core.proximidade import (
 )
 from core.telefone import montar_whatsapp
 from core.estatisticas import iniciar_recalculo_background, status_recalculo
+from core import estatisticas_filtros as estat_filtros
 
 import hashlib
 import math
@@ -396,7 +397,8 @@ def lista_empresas(request):
             total = None
 
             # Caso 1: Sem filtros -> Total geral direto da tabela de totais (0.2 ms)
-            filtros_ativos = [razao_social, nome_fantasia, cnpj, cnae, uf, situacao, simples, mei, municipio_id]
+            filtros_ativos = [razao_social, nome_fantasia, cnpj, cnae, uf, situacao,
+                              simples, mei, municipio_id, porte]
             if not any(filtros_ativos):
                 cur.execute("""
                     SELECT valor FROM c_estatisticas_totais 
@@ -407,7 +409,7 @@ def lista_empresas(request):
                     total = res['valor']
 
             # Caso 2: Filtro apenas por UF
-            elif uf and not any([razao_social, nome_fantasia, cnpj, cnae, situacao, simples, mei, municipio_id]):
+            elif uf and not any([razao_social, nome_fantasia, cnpj, cnae, situacao, simples, mei, municipio_id, porte]):
                 cur.execute("""
                     SELECT valor FROM c_estatisticas_totais 
                     WHERE categoria = 'uf' AND chave = %s
@@ -417,7 +419,7 @@ def lista_empresas(request):
                     total = res['valor']
 
             # Caso 3: Filtro apenas por Situação
-            elif situacao and not any([razao_social, nome_fantasia, cnpj, cnae, uf, simples, mei, municipio_id]):
+            elif situacao and not any([razao_social, nome_fantasia, cnpj, cnae, uf, simples, mei, municipio_id, porte]):
                 cur.execute("""
                     SELECT valor FROM c_estatisticas_totais 
                     WHERE categoria = 'situacao' AND chave = %s
@@ -427,7 +429,7 @@ def lista_empresas(request):
                     total = res['valor']
 
             # Caso 4: Filtro apenas por Simples
-            elif simples == 'S' and not any([razao_social, nome_fantasia, cnpj, cnae, uf, situacao, mei, municipio_id]):
+            elif simples == 'S' and not any([razao_social, nome_fantasia, cnpj, cnae, uf, situacao, mei, municipio_id, porte]):
                 cur.execute("""
                     SELECT valor FROM c_estatisticas_totais 
                     WHERE categoria = 'simples' AND chave = 'S'
@@ -437,7 +439,7 @@ def lista_empresas(request):
                     total = res['valor']
 
             # Caso 5: Filtro apenas por MEI
-            elif mei == 'S' and not any([razao_social, nome_fantasia, cnpj, cnae, uf, situacao, simples, municipio_id]):
+            elif mei == 'S' and not any([razao_social, nome_fantasia, cnpj, cnae, uf, situacao, simples, municipio_id, porte]):
                 cur.execute("""
                     SELECT valor FROM c_estatisticas_totais 
                     WHERE categoria = 'mei' AND chave = 'S'
@@ -445,6 +447,36 @@ def lista_empresas(request):
                 res = cur.fetchone()
                 if res:
                     total = res['valor']
+
+            # Caso 5.1: combinacoes de UF/cidade/situacao/porte saem dos
+            # agregados pre-calculados (instantaneo) em vez do COUNT de 6,4 M.
+            if total is None and not any([razao_social, nome_fantasia, cnpj,
+                                          cnae, simples, mei]) and (
+                    uf or municipio_id or situacao_codigo is not None or porte):
+                categoria = (estat_filtros.CAT_MUN if municipio_id
+                             else estat_filtros.CAT_UF)
+                onde = ['categoria = %s']
+                params_agg = [categoria]
+                if municipio_id:
+                    onde.append("split_part(chave, '|', 2) = %s")
+                    params_agg.append(str(municipio_id))
+                    pos_sit, pos_porte = 3, 4
+                else:
+                    pos_sit, pos_porte = 2, 3
+                if uf:
+                    onde.append("split_part(chave, '|', 1) = %s")
+                    params_agg.append(uf)
+                if situacao_codigo is not None:
+                    onde.append(f"split_part(chave, '|', {pos_sit}) = %s")
+                    params_agg.append(str(situacao_codigo))
+                if porte:
+                    onde.append(f"split_part(chave, '|', {pos_porte}) = %s")
+                    params_agg.append(str(porte))
+                cur.execute(
+                    "SELECT COALESCE(SUM(valor), 0) AS total "
+                    "FROM c_estatisticas_totais WHERE " + " AND ".join(onde),
+                    params_agg)
+                total = int(cur.fetchone()['total'] or 0)
 
             # Fallback para buscas combinadas: com cache de 15 min e proteção de timeout de 800ms
             total_estimado = False

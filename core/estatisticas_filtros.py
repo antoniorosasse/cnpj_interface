@@ -266,7 +266,8 @@ def _stats_cidade(conn, filtros):
     top_cnaes, por_ano = [], []
     rankings = not bool(filtros.get('porte'))
     if rankings:
-        # Consulta estreita na cidade (sem join c_empresas).
+        # Consulta estreita na cidade (sem join c_empresas). Sao Paulo/SP tem
+        # 6,4 M de matrizes: no disco frio as duas consultas passam de 15 s.
         base = ['e.cd_matriz_filial = 1', 'e.municipio = %s']
         bparams = [mun]
         if filtros.get('situacao'):
@@ -274,7 +275,7 @@ def _stats_cidade(conn, filtros):
             bparams.append(filtros['situacao'])
         bwhere = ' AND '.join(base)
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute('SET statement_timeout = 15000')
+            cur.execute('SET statement_timeout = 30000')
             try:
                 cur.execute(f"""
                     SELECT e.cnae_principal AS cnae, c.nm_cnae, COUNT(*) AS total
@@ -286,6 +287,13 @@ def _stats_cidade(conn, filtros):
                 top_cnaes = [{'cnae_principal': str(r['cnae']),
                               'nm_cnae': r['nm_cnae'] or 'N/A',
                               'total': int(r['total'])} for r in cur.fetchall()]
+            except Exception:
+                rankings = False
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            try:
                 cur.execute(f"""
                     SELECT EXTRACT(YEAR FROM e.dt_ini)::integer AS ano,
                            COUNT(*) AS total
@@ -297,6 +305,10 @@ def _stats_cidade(conn, filtros):
                            for r in cur.fetchall()]
             except Exception:
                 rankings = False
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
             finally:
                 try:
                     cur.execute('RESET statement_timeout')
@@ -381,7 +393,7 @@ def _stats_cnae(conn, filtros):
             bparams.append(filtros['situacao'])
         bwhere = ' AND '.join(base)
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            cur.execute('SET statement_timeout = 15000')
+            cur.execute('SET statement_timeout = 30000')
             try:
                 cur.execute(f"""
                     SELECT e.municipio AS codigo, m.municipio AS nome,
@@ -397,6 +409,13 @@ def _stats_cnae(conn, filtros):
                     'uf': r['uf'],
                     'total': int(r['total']),
                 } for r in cur.fetchall()]
+            except Exception:
+                rankings = False
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            try:
                 cur.execute(f"""
                     SELECT EXTRACT(YEAR FROM e.dt_ini)::integer AS ano,
                            COUNT(*) AS total
@@ -408,6 +427,10 @@ def _stats_cnae(conn, filtros):
                            for r in cur.fetchall()]
             except Exception:
                 rankings = False
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
             finally:
                 try:
                     cur.execute('RESET statement_timeout')
