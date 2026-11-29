@@ -296,7 +296,7 @@
     form.addEventListener('change', function (ev) {
         var alvo = ev.target;
         if (!alvo || !alvo.matches('select')) return;
-        if (!['uf', 'municipio', 'situacao', 'simples', 'mei', 'ordem'].includes(alvo.name)) return;
+        if (!['uf', 'municipio', 'situacao', 'simples', 'mei', 'porte', 'ordem'].includes(alvo.name)) return;
         if (alvo.name === 'uf') {
             var cidade = form.querySelector('select[name="municipio"]');
             if (cidade) cidade.value = '';
