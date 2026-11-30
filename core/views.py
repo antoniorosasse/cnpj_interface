@@ -4,6 +4,7 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 from django.conf import settings
 from django.core.cache import cache
+from django.utils import timezone
 from django.shortcuts import render, get_object_or_404, redirect
 from django.http import HttpResponse, JsonResponse
 from django.urls import reverse
@@ -1617,7 +1618,10 @@ def proximidade_mapa_tile(request, z, x, y):
     matrizes = request.GET.get('matrizes') == '1'
     situacao = (request.GET.get('situacao') or '').strip().upper()
     situacao_codigo = SITUACOES.get(situacao) if situacao else None
-    chave = (f'mapa-tile:{z}:{x}:{y}:{1 if matrizes else 0}:'
+    # A versao mensal evita servir tile antigo depois da carga mensal, mesmo
+    # com TTL de 60 dias.
+    versao = timezone.now().strftime('%Y-%m')
+    chave = (f'mapa-tile:{versao}:{z}:{x}:{y}:{1 if matrizes else 0}:'
              f'{situacao_codigo or 0}')
     payload = cache.get(chave)
     if payload is None:
@@ -1639,7 +1643,7 @@ def proximidade_mapa_tile(request, z, x, y):
                    'lat': round(lat_c, 6), 'lon': round(lon_c, 6)}
         try:
             # Base mensal: tile pode ficar 30 dias no cache.
-            cache.set(chave, payload, 30 * 24 * 3600)
+            cache.set(chave, payload, 60 * 24 * 3600)
         except Exception:
             pass
     return JsonResponse(payload)
@@ -1665,7 +1669,8 @@ def proximidade_mapa_celulas(request):
     matrizes = request.GET.get('matrizes') == '1'
     situacao = (request.GET.get('situacao') or '').strip().upper()
     situacao_codigo = SITUACOES.get(situacao) if situacao else None
-    chave = (f'mapa-celulas:{lat:.3f}:{lon:.3f}:{raio:.1f}:{zoom}:'
+    versao = timezone.now().strftime('%Y-%m')
+    chave = (f'mapa-celulas:{versao}:{lat:.3f}:{lon:.3f}:{raio:.1f}:{zoom}:'
              f'{1 if matrizes else 0}:{situacao_codigo or 0}')
     payload = cache.get(chave)
     if payload is None:
@@ -1687,7 +1692,7 @@ def proximidade_mapa_celulas(request):
         try:
             # Base atualizada uma vez por mes: a grade pode ficar em cache por
             # 7 dias; a chave inclui centro/raio/zoom/filtros.
-            cache.set(chave, payload, 7 * 24 * 3600)
+            cache.set(chave, payload, 30 * 24 * 3600)
         except Exception:
             pass
     return JsonResponse(payload)
