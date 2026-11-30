@@ -521,11 +521,11 @@ class GoogleMapsTemplateTests(SimpleTestCase):
             [self._filial()],
             empresa={'maps_url': 'https://www.google.com/maps/search/?api=1&query=-26.9,-48.7'},
         )
-        self.assertIn('Abrir no Google Maps', html)
+        self.assertIn('Maps pelo endereço', html)
 
     def test_card_sem_link_nao_mostra_botao(self):
         html = self._render([self._filial()], empresa={'maps_url': ''})
-        self.assertNotIn('Abrir no Google Maps', html)
+        self.assertNotIn('Maps pelo endereço', html)
 
     def test_card_mostra_busca_pelo_nome(self):
         """Segundo botao: usado quando o endereco fiscal cai no lugar errado."""
@@ -536,7 +536,7 @@ class GoogleMapsTemplateTests(SimpleTestCase):
                 'maps_nome_url': 'https://www.google.com/maps/search/?api=1&query=CONDOR',
             },
         )
-        self.assertIn('Buscar pelo nome', html)
+        self.assertIn('Maps pelo nome', html)
         self.assertIn('query=CONDOR', html)
 
     def test_card_sem_nome_nao_mostra_busca_pelo_nome(self):
@@ -544,14 +544,14 @@ class GoogleMapsTemplateTests(SimpleTestCase):
             [self._filial()],
             empresa={'maps_url': 'https://www.google.com/maps/search/?api=1&query=-26.9,-48.7'},
         )
-        self.assertNotIn('Buscar pelo nome', html)
+        self.assertNotIn('Maps pelo nome', html)
 
     def test_linha_mostra_busca_pelo_nome(self):
         html = self._render([self._filial(
             maps_url='https://www.google.com/maps/search/?api=1&query=-26.9,-48.7',
             maps_nome_url='https://www.google.com/maps/search/?api=1&query=KOCH+PICARRAS',
         )])
-        self.assertIn('Buscar pelo nome no Google Maps', html)
+        self.assertIn('Maps pelo nome', html)
         self.assertIn('query=KOCH+PICARRAS', html)
 
 
@@ -1319,13 +1319,13 @@ class ProximidadeTemplateTests(SimpleTestCase):
         self.assertIn('/empresa/02831172000190/', html)
 
     # --------------------------------------------------------- ordem da lista
-    def test_botao_de_troca_de_distancia_nao_aparece(self):
-        # Decisao de 26/11: o cliente nao precisa escolher entre distancia
-        # real e distancia do CEP; a pagina usa a melhor disponivel.
-        html = self._render(tem_endereco=True, rotulo_ordem='distância real',
+    def test_botao_de_troca_de_distancia_aparece(self):
+        # Fase 2.1: CEP e o padrao; o cliente pode optar por endereco.
+        html = self._render(tem_endereco=True,
+                            rotulo_ordem='Distância pelo endereço',
                             link_ordem='?origem=Joinville/SC&raio=5&ordem=endereco')
-        self.assertNotIn('bi-signpost-split', html)
-        self.assertNotIn('ordem=endereco', html)
+        self.assertIn('Distância pelo endereço', html)
+        self.assertIn('ordem=endereco', html)
 
     def test_ordem_por_endereco_esconde_o_ir_para(self):
         html = self._render(ordem_endereco=True, tem_endereco=True,
@@ -1858,22 +1858,24 @@ class PontosDoMapaViewTests(SimpleTestCase):
         resposta = self.client.get('/proximidade/mapa/pontos/', {'raio': '5'})
         self.assertEqual(resposta.status_code, 400)
 
-    @patch('core.proximidade.buscar_proximos_endereco')
+    @patch('core.views.buscar_pontos_mapa_amostra')
     @patch('core.views.resolver_origem')
     @patch('core.views.get_postgres_connection')
     def test_devolve_pontos_com_coordenada(self, conexao, resolver, busca):
         conexao.return_value.cursor.return_value.__enter__.return_value = object()
         resolver.return_value = ({'latitude': -26.3, 'longitude': -48.8,
                                   'rotulo': 'Joinville/SC'}, None)
-        busca.return_value = ([{
+        busca.return_value = [{
             'cnpj_completo': '02831172000190', 'nm_fantasia': 'KOCH',
             'razao_social': 'KOCH HIPERMERCADO S/A', 'km': Decimal('0.12'),
             'latitude': Decimal('-26.305'), 'longitude': Decimal('-48.85'),
+            'geo_precisao': 'exato', 'logradouro': 'RUA X',
         }, {
             'cnpj_completo': '99999999000199', 'nm_fantasia': None,
             'razao_social': None, 'km': Decimal('0.20'),
             'latitude': None, 'longitude': None,
-        }], False, 42)
+            'geo_precisao': 'exato',
+        }]
         resposta = self.client.get('/proximidade/mapa/pontos/',
                                    {'origem': 'Joinville/SC', 'raio': '5'})
         self.assertEqual(resposta.status_code, 200)
@@ -1924,7 +1926,7 @@ class UfsDoMapaTests(SimpleTestCase):
 
 
 class ResolverOrdemTests(SimpleTestCase):
-    """Padrao = endereco quando as duas tabelas existem; senao cep."""
+    """Padrao = endereco quando as tabelas existem; CEP e o fallback/toggle."""
 
     def setUp(self):
         proximidade._tabela_total_cache = None
@@ -1932,6 +1934,11 @@ class ResolverOrdemTests(SimpleTestCase):
     def test_sem_pedido_usa_endereco_quando_as_tabelas_existem(self):
         cur = CursorFakeSequencia([{'existe': True}, {'existe': True}])
         self.assertEqual(_resolver_ordem(cur, ''), 'endereco')
+
+    def test_pedido_cep_vence_o_padrao(self):
+        cur = CursorFakeSequencia([])
+        self.assertEqual(_resolver_ordem(cur, 'cep'), 'cep')
+        self.assertEqual(cur.executados, [])
 
     def test_sem_c_estab_geo_cai_no_cep(self):
         cur = CursorFakeSequencia([{'existe': False}])

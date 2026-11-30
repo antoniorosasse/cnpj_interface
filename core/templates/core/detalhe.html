@@ -81,12 +81,12 @@
                 </a>
                 {% if empresa.maps_url %}
                 <a href="{{ empresa.maps_url }}" target="_blank" rel="noopener" class="btn btn-secondary">
-                    <i class="bi bi-geo-alt-fill" aria-hidden="true"></i> Abrir no Google Maps
+                    <i class="bi bi-geo-alt-fill" aria-hidden="true"></i> Maps pelo endereço
                 </a>
                 {% endif %}
                 {% if empresa.maps_nome_url %}
-                <a href="{{ empresa.maps_nome_url }}" target="_blank" rel="noopener" class="btn btn-secondary" title="Se o pino do endereço não estiver no lugar certo, busque pelo nome">
-                    <i class="bi bi-search" aria-hidden="true"></i> Buscar pelo nome
+                <a href="{{ empresa.maps_nome_url }}" target="_blank" rel="noopener" class="btn btn-secondary" title="Maps pelo nome: use quando o pino do endereço não estiver no lugar certo">
+                    <i class="bi bi-geo-alt-fill" aria-hidden="true"></i> Maps pelo nome
                 </a>
                 {% endif %}
                 {% if empresa.whatsapp_url %}
@@ -263,12 +263,12 @@
                                 <td class="detail-mapa">
                                     {% if empresa.maps_url %}
                                     <a href="{{ empresa.maps_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">
-                                        <i class="bi bi-geo-alt-fill" aria-hidden="true"></i> Abrir no Google Maps
+                                        <i class="bi bi-geo-alt-fill" aria-hidden="true"></i> Maps pelo endereço
                                     </a>
                                     {% endif %}
                                     {% if empresa.maps_nome_url %}
-                                    <a href="{{ empresa.maps_nome_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary" title="Se o pino do endereço não estiver no lugar certo, busque pelo nome">
-                                        <i class="bi bi-search" aria-hidden="true"></i> Buscar pelo nome
+                                    <a href="{{ empresa.maps_nome_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary" title="Maps pelo nome: use quando o pino do endereço não estiver no lugar certo">
+                                        <i class="bi bi-geo-alt-fill" aria-hidden="true"></i> Maps pelo nome
                                     </a>
                                     {% endif %}
                                 </td>
@@ -410,15 +410,15 @@
                                 <td data-label="CNAE">{{ est.cnae_principal|default:"-" }}</td>
                                 <td class="text-center text-nowrap" data-label="Mapa">
                                     {% if est.maps_url %}
-                                        <a href="{{ est.maps_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary" title="Abrir no Google Maps">
+                                        <a href="{{ est.maps_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary" title="Maps pelo endereço">
                                             <i class="bi bi-geo-alt-fill" aria-hidden="true"></i>
                                         </a>
                                     {% else %}
                                         -
                                     {% endif %}
                                     {% if est.maps_nome_url %}
-                                        <a href="{{ est.maps_nome_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary" title="Buscar pelo nome no Google Maps">
-                                            <i class="bi bi-search" aria-hidden="true"></i>
+                                        <a href="{{ est.maps_nome_url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary" title="Maps pelo nome">
+                                            <i class="bi bi-geo-alt-fill" aria-hidden="true"></i>
                                         </a>
                                     {% endif %}
                                 </td>

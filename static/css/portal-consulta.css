@@ -894,3 +894,196 @@
 }
 .consulta-carregando[hidden] { display: none; }
 #lista-resultados.is-carregando { opacity: .45; pointer-events: none; }
+
+/* Regua de distancia da pagina de proximidade */
+.prox-mapa--medindo { cursor: crosshair; }
+.prox-mapa__medicao {
+    margin: .35rem 0 0;
+    color: var(--p-accent);
+    font-size: .8rem;
+    font-weight: 600;
+}
+.prox-mapa__medicao-label {
+    background: #0F766E;
+    color: #fff;
+    border-radius: 999px;
+    padding: 2px 6px;
+    font-size: .7rem;
+    font-weight: 700;
+    white-space: nowrap;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 1px 4px rgba(0,0,0,.2);
+}
+
+/* Busca de empresa dentro do mapa e destaque ao centralizar */
+.prox-mapa__busca {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    margin: 0 0 .65rem;
+}
+.prox-mapa__busca .ui-input-icon { flex: 1 1 auto; margin: 0; }
+.prox-mapa__busca input { min-width: 12rem; }
+.prox-mapa__destaque-label {
+    background: #B91C1C;
+    color: #fff;
+    border: 0;
+    border-radius: 999px;
+    padding: 2px 7px;
+    font-size: .7rem;
+    font-weight: 700;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(0,0,0,.25);
+}
+@media (max-width: 575.98px) {
+    .prox-mapa__busca { flex-wrap: wrap; }
+    .prox-mapa__busca .ui-input-icon { flex-basis: 100%; }
+}
+
+/* Sugestoes da busca de empresa no mapa */
+.prox-mapa__busca { position: relative; }
+.prox-mapa__sugestoes {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 1200;
+    max-height: 260px;
+    overflow-y: auto;
+    background: var(--p-surface, #fff);
+    border: 1px solid var(--p-line, #d7e3df);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.16);
+    padding: .25rem;
+}
+.prox-mapa__sugestoes[hidden] { display: none; }
+.prox-mapa__sugestao {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    border-radius: 6px;
+    padding: .38rem .5rem;
+    text-align: left;
+    color: var(--p-ink, #123);
+}
+.prox-mapa__sugestao:hover,
+.prox-mapa__sugestao:focus { background: var(--p-surface-2, #eef7f4); }
+.prox-mapa__sugestao-nome { font-size: .78rem; font-weight: 700; line-height: 1.25; }
+.prox-mapa__sugestao-cnpj { font-size: .68rem; color: var(--p-muted, #5b6b66); }
+
+.prox-mapa__busca-status {
+    margin: -.25rem 0 .55rem;
+    font-size: .78rem;
+    color: var(--p-accent, #0f766e);
+    font-weight: 600;
+}
+.prox-mapa__busca-status[hidden] { display: none; }
+.prox-mapa__busca-status.is-erro { color: #b91c1c; }
+
+/* Autocomplete da razão social na lista de empresas */
+.lista-busca-wrap { position: relative; }
+.lista-sugestoes {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 1200;
+    max-height: 280px;
+    overflow-y: auto;
+    background: var(--p-surface, #fff);
+    border: 1px solid var(--p-line, #d7e3df);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.16);
+    padding: .25rem;
+}
+.lista-sugestoes[hidden] { display: none; }
+.lista-sugestao {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    border-radius: 6px;
+    padding: .38rem .5rem;
+    text-align: left;
+    color: var(--p-ink, #123);
+}
+.lista-sugestao:hover,
+.lista-sugestao:focus { background: var(--p-surface-2, #eef7f4); }
+.lista-sugestao__nome { font-size: .8rem; font-weight: 700; line-height: 1.25; }
+.lista-sugestao__cnpj { font-size: .68rem; color: var(--p-muted, #5b6b66); }
+
+.prox-painel__explicacao {
+    margin: 0 0 .5rem;
+    padding: .45rem .55rem;
+    border-radius: 6px;
+    background: var(--p-surface-2, #eef7f4);
+    color: var(--p-muted, #5b6b66);
+    font-size: .73rem;
+    line-height: 1.35;
+}
+.prox-painel__explicacao[hidden] { display: none; }
+
+.prox-painel__endereco {
+    display: block;
+    margin-top: .1rem;
+    color: var(--p-muted, #5b6b66);
+    font-size: .7rem;
+    line-height: 1.3;
+}
+
+.prox-mapa__carregando {
+    display: flex;
+    flex-direction: column;
+    gap: .3rem;
+    margin: 0 0 .55rem;
+    color: var(--p-muted, #5b6b66);
+    font-size: .76rem;
+}
+.prox-mapa__carregando[hidden] { display: none; }
+.prox-mapa__carregando .progress { height: 5px; }
+
+/* Barra de carregamento do mapa: bem visivel, com cursor de espera */
+.prox-mapa__carregando {
+    gap: .45rem;
+    padding: .6rem .7rem;
+    margin: 0 0 .6rem;
+    background: #ECFDF5;
+    border: 1px solid #99F6E4;
+    border-radius: 8px;
+    color: #115E59;
+    font-size: .85rem;
+    font-weight: 700;
+}
+.prox-mapa__carregando .progress {
+    height: 12px;
+    background: #CCFBF1;
+    border-radius: 999px;
+    overflow: hidden;
+}
+.prox-mapa__carregando .progress-bar {
+    background-color: #0F766E;
+    border-radius: 999px;
+}
+.prox-mapa--carregando,
+.prox-mapa--carregando * {
+    cursor: progress !important;
+}
+
+/* Enquanto carrega os tiles/pontos, o mapa fica levemente apagado */
+.prox-mapa--carregando .leaflet-map-pane {
+    opacity: .55;
+    filter: saturate(.65);
+    transition: opacity .2s ease, filter .2s ease;
+}
+.prox-mapa--carregando .leaflet-control-container { opacity: .9; }
+
+.prox-localizacao-status {
+    font-size: .76rem;
+    color: var(--p-muted, #5b6b66);
+}
+.prox-localizacao-status.is-erro { color: #b91c1c; font-weight: 600; }

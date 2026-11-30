@@ -49,7 +49,8 @@ def iterar_linhas(filtros: dict, limite: int, lote: int = 1000):
 def iterar_proximidade(latitude, longitude, raio_km, somente_matrizes,
                        situacao_codigo, limite, lote=2000,
                        faixas_cnae=None, cnaes=None, uf=None,
-                       idade_anos=None, capital_min=None, usar_endereco=True):
+                       idade_anos=None, capital_min=None, usar_endereco=True,
+                       ordenar_por_endereco=False, raio_endereco=False):
     """
     Exporta a busca por proximidade em BLOCOS usando o keyset da tela.
 
@@ -65,6 +66,7 @@ def iterar_proximidade(latitude, longitude, raio_km, somente_matrizes,
         buscar_proximos,
         buscar_proximos_endereco,
         buscar_proximos_filtrado,
+        buscar_proximos_filtrado_raio_endereco,
         tem_tabela_total,
     )
 
@@ -90,16 +92,28 @@ def iterar_proximidade(latitude, longitude, raio_km, somente_matrizes,
             while restante > 0:
                 pedido = min(lote, restante)
                 if filtrado:
-                    linhas, tem_mais, _total = buscar_proximos_filtrado(
-                        cur, latitude, longitude, raio_km, limite=pedido,
-                        situacao=situacao_codigo,
-                        matrizes=somente_matrizes,
-                        faixas_cnae=faixas_cnae, cnaes=cnaes, uf=uf,
-                        dt_ini_antes_de=dt_ini_antes_de,
-                        capital_min=capital_min,
-                        depois=depois, contar=False,
-                        usar_endereco=usar_endereco,
-                    )
+                    if raio_endereco:
+                        linhas, tem_mais, _total = buscar_proximos_filtrado_raio_endereco(
+                            cur, latitude, longitude, raio_km, limite=pedido,
+                            situacao=situacao_codigo,
+                            matrizes=somente_matrizes,
+                            faixas_cnae=faixas_cnae, cnaes=cnaes, uf=uf,
+                            dt_ini_antes_de=dt_ini_antes_de,
+                            capital_min=capital_min,
+                            depois=depois, contar=False,
+                        )
+                    else:
+                        linhas, tem_mais, _total = buscar_proximos_filtrado(
+                            cur, latitude, longitude, raio_km, limite=pedido,
+                            situacao=situacao_codigo,
+                            matrizes=somente_matrizes,
+                            faixas_cnae=faixas_cnae, cnaes=cnaes, uf=uf,
+                            dt_ini_antes_de=dt_ini_antes_de,
+                            capital_min=capital_min,
+                            depois=depois, contar=False,
+                            usar_endereco=usar_endereco,
+                            ordenar_por_endereco=ordenar_por_endereco,
+                        )
                 else:
                     busca = (buscar_proximos_endereco if usar_endereco
                              else buscar_proximos)

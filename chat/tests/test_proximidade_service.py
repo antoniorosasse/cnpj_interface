@@ -207,7 +207,7 @@ class ConsultarProximidadeTests(SimpleTestCase):
              'limite': 10}, conectar=_conectar)
         self.assertTrue(resultado['ok'])
         self.assertTrue(mock_buscar.call_args.kwargs['usar_endereco'])
-        self.assertIn('coordenada do endereço', resultado['resumo'])
+        self.assertIn('posição do endereço', resultado['resumo'])
         self.assertTrue(resultado['plano']['usar_endereco'])
 
     @patch('chat.services.proximidade_service.buscar_proximos_filtrado')

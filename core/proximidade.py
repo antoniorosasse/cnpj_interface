@@ -743,7 +743,7 @@ SQL_PROXIMOS_FILTRADO = """
       LEFT JOIN c_cnaes cn ON cn.cnae = e.cnae_principal
      WHERE e.km <= %(raio)s
        {filtro_depois}
-     ORDER BY e.km, e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv
+     ORDER BY {ordem_campo}, e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv
      LIMIT %(limite_mais)s
 """
 
@@ -819,6 +819,7 @@ SQL_PROXIMOS_ENDERECO = """
         SELECT c.cep,
                c.latitude,
                c.longitude,
+               c.generico,
                c.nome_municipio,
                coalesce(f.folga_km, 0)::float AS folga,
                6371 * acos(least(1.0,
@@ -879,14 +880,15 @@ SQL_PROXIMOS_ENDERECO = """
                    WHEN 4 THEN 'INAPTA'
                    WHEN 8 THEN 'BAIXADA'
                END AS situacao_descricao,
-               CASE WHEN g.latitude IS NOT NULL AND coalesce(c.folga, 0) <= %(folga_max)s
+               CASE WHEN g.latitude IS NOT NULL
                     THEN g.latitude ELSE c.latitude END AS latitude,
-               CASE WHEN g.latitude IS NOT NULL AND coalesce(c.folga, 0) <= %(folga_max)s
+               CASE WHEN g.latitude IS NOT NULL
                     THEN g.longitude ELSE c.longitude END AS longitude,
                c.latitude  AS latitude_cep,
                c.longitude AS longitude_cep,
                c.km AS km_cep,
-               CASE WHEN g.latitude IS NOT NULL AND coalesce(c.folga, 0) <= %(folga_max)s
+               c.generico AS cep_generico,
+               CASE WHEN g.latitude IS NOT NULL
                     THEN 6371 * acos(least(1.0,
                          cos(radians(%(lat)s)) * cos(radians(g.latitude)) *
                          cos(radians(g.longitude) - radians(%(lon)s)) +
@@ -978,7 +980,7 @@ def buscar_proximos_endereco(cur, latitude, longitude, raio_km, somente_matrizes
         filtro_matriz=filtro_matriz,
         filtro_situacao=filtro_situacao,
     )
-    cur.execute("SET LOCAL statement_timeout = 15000")
+    cur.execute("SET LOCAL statement_timeout = 5000")
     cur.execute(sql, params)
     linhas = cur.fetchall()
     tem_mais = len(linhas) > limite
@@ -1001,6 +1003,189 @@ def buscar_proximos_endereco(cur, latitude, longitude, raio_km, somente_matrizes
 
     return linhas, tem_mais, total
 
+
+
+def buscar_proximos_filtrado_raio_endereco(
+        cur, latitude, longitude, raio_km, limite=248,
+        matrizes=True, situacao=None, faixas_cnae=None, cnaes=None, uf=None,
+        dt_ini_antes_de=None, capital_min=None, depois=None, contar=True):
+    """Busca filtrada com RAIO e TOTAL pela coordenada do endereco (CNEFE).
+
+    Diferente de buscar_proximos_filtrado (que mantem o raio no CEP), aqui
+    entram as empresas cujo ENDERECO esta dentro do raio, mesmo que o centro
+    do CEP esteja fora. Quem nao tem linha em c_estab_geo continua entrando
+    pelo centro do CEP (fallback). O total e o keyset usam a mesma distancia
+    exibida.
+
+    Estrategia de performance:
+      - geo: c_estab_geo recortado por bbox e pela distancia (indice
+        (latitude, longitude)); so depois junta c_estabelecimentos;
+      - fallback: c_ceps recortado por bbox/distancia + NOT EXISTS em
+        c_estab_geo;
+      - as duas correntes sao unidas por (km, cnpj) e paginadas por keyset.
+    """
+    params = {'lat': latitude, 'lon': longitude, 'raio': raio_km}
+    filtros = []
+    if matrizes:
+        filtros.append('e.cd_matriz_filial = 1')
+    if situacao not in (None, ''):
+        params['situacao'] = int(situacao)
+        filtros.append('e.cd_sit_cadastro = %(situacao)s')
+    if uf:
+        params['uf'] = str(uf).strip().upper()[:2]
+        filtros.append('e.uf = %(uf)s')
+    if dt_ini_antes_de is not None:
+        params['dt_ini_antes_de'] = dt_ini_antes_de
+        filtros.append('e.dt_ini < %(dt_ini_antes_de)s')
+    partes_cnae = []
+    for i, (inicio, fim) in enumerate(faixas_cnae or []):
+        params[f'cnae_min_{i}'] = inicio
+        params[f'cnae_max_{i}'] = fim
+        partes_cnae.append(
+            f'e.cnae_principal BETWEEN %(cnae_min_{i})s AND %(cnae_max_{i})s')
+    if cnaes:
+        params['cnaes'] = list(cnaes)
+        partes_cnae.append('e.cnae_principal = ANY(%(cnaes)s)')
+    if partes_cnae:
+        filtros.append('(' + ' OR '.join(partes_cnae) + ')')
+    if capital_min is not None:
+        params['capital_min'] = float(capital_min)
+        filtros.append(
+            'EXISTS (SELECT 1 FROM c_empresas emp '
+            'WHERE emp.cnpj_basico = e.cnpj_basico '
+            'AND emp.capital_social > %(capital_min)s)')
+    filtro = (' AND ' + ' AND '.join(filtros)) if filtros else ''
+
+    delta_lat = raio_km / 111.32
+    delta_lon = raio_km / (111.32 * max(0.01, math.cos(math.radians(latitude))))
+    params.update({
+        'lat_min': latitude - delta_lat, 'lat_max': latitude + delta_lat,
+        'lon_min': longitude - delta_lon, 'lon_max': longitude + delta_lon,
+    })
+    haversine_g = (
+        '6371 * 2 * asin(sqrt(power(sin(radians((g.latitude - %(lat)s) / 2)), 2)'
+        ' + cos(radians(%(lat)s)) * cos(radians(g.latitude))'
+        ' * power(sin(radians((g.longitude - %(lon)s) / 2)), 2)))'
+    )
+    haversine_c = (
+        '6371 * 2 * asin(sqrt(power(sin(radians((c.latitude - %(lat)s) / 2)), 2)'
+        ' + cos(radians(%(lat)s)) * cos(radians(c.latitude))'
+        ' * power(sin(radians((c.longitude - %(lon)s) / 2)), 2)))'
+    )
+    base = f"""
+        WITH geo AS MATERIALIZED (
+            SELECT cnpj_completo, latitude, longitude, precisao,
+                   {haversine_g} AS km
+              FROM c_estab_geo g
+             WHERE g.latitude BETWEEN %(lat_min)s AND %(lat_max)s
+               AND g.longitude BETWEEN %(lon_min)s AND %(lon_max)s
+               AND {haversine_g} <= %(raio)s
+        ), addr AS MATERIALIZED (
+            SELECT substr(g.cnpj_completo, 1, 8) AS cnpj_basico,
+                   substr(g.cnpj_completo, 9, 4) AS cnpj_ordem,
+                   substr(g.cnpj_completo, 13, 2) AS cnpj_dv,
+                   g.km, g.latitude, g.longitude, g.precisao
+              FROM geo g
+              JOIN c_estabelecimentos e
+                ON e.cnpj_basico = substr(g.cnpj_completo, 1, 8)
+               AND e.cnpj_ordem = substr(g.cnpj_completo, 9, 4)
+               AND e.cnpj_dv = substr(g.cnpj_completo, 13, 2)
+             WHERE TRUE {filtro}
+        ), cep AS MATERIALIZED (
+            SELECT e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv,
+                   {haversine_c} AS km,
+                   c.latitude, c.longitude, 'cep'::text AS precisao
+              FROM c_ceps c
+              JOIN c_estabelecimentos e ON e.cep = c.cep
+             WHERE c.latitude BETWEEN %(lat_min)s AND %(lat_max)s
+               AND c.longitude BETWEEN %(lon_min)s AND %(lon_max)s
+               AND {haversine_c} <= %(raio)s
+               AND NOT EXISTS (
+                   SELECT 1 FROM c_estab_geo g2
+                    WHERE g2.cnpj_completo = e.cnpj_basico
+                      || e.cnpj_ordem || e.cnpj_dv)
+               {filtro}
+        ), todos AS (
+            SELECT * FROM addr UNION ALL SELECT * FROM cep
+        )
+    """
+    cursor_sql = ''
+    if depois:
+        try:
+            depois_km, depois_cnpj = depois
+            depois_km = float(depois_km)
+            if len(str(depois_cnpj)) != 14:
+                raise ValueError
+            params.update({
+                'depois_km': depois_km,
+                'depois_basico': str(depois_cnpj)[:8],
+                'depois_ordem': str(depois_cnpj)[8:12],
+                'depois_dv': str(depois_cnpj)[12:14],
+            })
+            cursor_sql = (
+                ' AND (t.km, t.cnpj_basico, t.cnpj_ordem, t.cnpj_dv) > '
+                '(%(depois_km)s, %(depois_basico)s, %(depois_ordem)s, %(depois_dv)s)')
+        except (TypeError, ValueError):
+            depois = None
+
+    # O union addr/cep materializado e pequeno; forcar nested loop evita o
+    # planner varrer c_estabelecimentos/c_estab_geo em hash/seq para a pagina.
+    try:
+        cur.execute('SET LOCAL enable_seqscan = off')
+        cur.execute('SET LOCAL enable_hashjoin = off')
+        cur.execute('SET LOCAL enable_mergejoin = off')
+    except Exception:
+        pass
+
+    total = None
+    if contar:
+        cur.execute(f'{base} SELECT count(*) AS total FROM todos', params)
+        total = int(cur.fetchone()['total'] or 0)
+
+    sql = base + f"""
+        SELECT e.cnpj_basico || e.cnpj_ordem || e.cnpj_dv AS cnpj_completo,
+               e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv,
+               e.cd_matriz_filial, e.nm_fantasia, e.logradouro, e.numero,
+               e.bairro, e.uf,
+               COALESCE(mg.nome, c.nome_municipio) AS municipio_nome,
+               e.ddd_1 || e.tel_1 AS telefone_1, e.email,
+               e.cnae_principal, cn.nm_cnae AS atividade_principal,
+               e.cd_sit_cadastro,
+               CASE e.cd_sit_cadastro
+                   WHEN 1 THEN 'NULA' WHEN 2 THEN 'ATIVA'
+                   WHEN 3 THEN 'SUSPENSA' WHEN 4 THEN 'INAPTA'
+                   WHEN 8 THEN 'BAIXADA' END AS situacao_descricao,
+               e.dt_ini,
+               t.km, t.latitude, t.longitude, t.precisao AS geo_precisao,
+               t.km AS km_endereco
+          FROM todos t
+          JOIN c_estabelecimentos e
+            ON e.cnpj_basico = t.cnpj_basico
+           AND e.cnpj_ordem = t.cnpj_ordem
+           AND e.cnpj_dv = t.cnpj_dv
+          JOIN c_ceps c ON c.cep = e.cep
+          LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
+          LEFT JOIN c_cnaes cn ON cn.cnae = e.cnae_principal
+         WHERE TRUE {cursor_sql}
+         ORDER BY t.km, t.cnpj_basico, t.cnpj_ordem, t.cnpj_dv
+         LIMIT %(limite)s
+    """
+    params['limite'] = limite + 1
+    cur.execute(sql, params)
+    linhas = list(cur.fetchall())
+    tem_mais = len(linhas) > limite
+    linhas = linhas[:limite]
+    if linhas:
+        basicos = sorted({linha['cnpj_basico'] for linha in linhas})
+        cur.execute('SELECT cnpj_basico, razao_social FROM c_empresas '
+                    'WHERE cnpj_basico = ANY(%s)', [basicos])
+        razoes = {r['cnpj_basico']: r['razao_social'] for r in cur.fetchall()}
+        for linha in linhas:
+            linha['razao_social'] = razoes.get(linha['cnpj_basico'])
+            linha['maps_url'] = montar_maps_url(linha)
+    if total is None:
+        total = 0 if depois is None else None
+    return linhas, tem_mais, total
 
 SQL_CEP_DO_INDICE = """
     WITH ceps AS MATERIALIZED (
@@ -1208,7 +1393,8 @@ def buscar_proximos_filtrado(cur, latitude, longitude, raio_km, limite=248,
                              situacao=None, matrizes=False,
                              faixas_cnae=None, cnaes=None, uf=None,
                              dt_ini_antes_de=None, capital_min=None,
-                             depois=None, contar=True, usar_endereco=False):
+                             depois=None, contar=True, usar_endereco=False,
+                             ordenar_por_endereco=False):
     """
     Estabelecimentos ate raio_km do ponto, com filtros seletivos.
 
@@ -1354,8 +1540,9 @@ def buscar_proximos_filtrado(cur, latitude, longitude, raio_km, limite=248,
             depois_km, depois_cnpj = depois
             depois_km = float(depois_km)
             if len(str(depois_cnpj)) == 14:
+                campo_depois = 'e.km_endereco' if ordenar_por_endereco else 'e.km'
                 filtro_depois = (
-                    'AND (e.km, e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv) > '
+                    f'AND ({campo_depois}, e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv) > '
                     '(%(depois_km)s, %(depois_basico)s, %(depois_ordem)s, '
                     '%(depois_dv)s)'
                 )
@@ -1375,7 +1562,10 @@ def buscar_proximos_filtrado(cur, latitude, longitude, raio_km, limite=248,
             '                    THEN g.latitude ELSE c.latitude END AS latitude,\n'
             '               CASE WHEN g.latitude IS NOT NULL '
             'AND coalesce(f.folga_km, 0) <= %(folga_max)s\n'
-            '                    THEN g.longitude ELSE c.longitude END AS longitude,'
+            '                    THEN g.longitude ELSE c.longitude END AS longitude,\n'
+            '               g.latitude AS latitude_endereco,\n'
+            '               g.longitude AS longitude_endereco,\n'
+            '               g.precisao AS precisao_endereco,'
         )
         haversine_g = (
             '6371 * acos(least(1.0,\n'
@@ -1395,7 +1585,11 @@ def buscar_proximos_filtrado(cur, latitude, longitude, raio_km, limite=248,
             'CASE WHEN g.latitude IS NOT NULL '
             'AND coalesce(f.folga_km, 0) <= %(folga_max)s\n'
             f'                    THEN {haversine_g}\n'
-            f'                    ELSE {haversine_c} END AS km'
+            f'                    ELSE {haversine_c} END AS km,\n'
+            f'               {haversine_c} AS km_cep,\n'
+            '               CASE WHEN g.latitude IS NOT NULL\n'
+            f'                    THEN {haversine_g}\n'
+            f'                    ELSE {haversine_c} END AS km_endereco'
         )
         campo_precisao_cand = (
             ",\n               CASE WHEN g.latitude IS NOT NULL "
@@ -1408,7 +1602,12 @@ def buscar_proximos_filtrado(cur, latitude, longitude, raio_km, limite=248,
             '|| e.cnpj_dv\n'
             '          LEFT JOIN c_ceps_folga f ON f.cep = e.cep'
         )
-        campo_precisao = ',\n           e.geo_precisao'
+        campo_precisao = (',\n           e.geo_precisao,'
+                          '\n           e.latitude_endereco,'
+                          '\n           e.longitude_endereco,'
+                          '\n           e.precisao_endereco,'
+                          '\n           e.km_cep,'
+                          '\n           e.km_endereco')
     else:
         campos_coordenada = 'c.latitude,\n               c.longitude,'
         campos_km = (
@@ -1431,11 +1630,20 @@ def buscar_proximos_filtrado(cur, latitude, longitude, raio_km, limite=248,
         campo_precisao_cand=campo_precisao_cand,
         join_endereco=join_endereco,
         campo_precisao=campo_precisao,
+        ordem_campo=('e.km_endereco' if ordenar_por_endereco else 'e.km'),
     )
 
     cur.execute(f'SET LOCAL statement_timeout = {TIMEOUT_FILTRADO_MS}')
     cur.execute(sql, params)
     linhas = cur.fetchall()
+
+    if ordenar_por_endereco:
+        for linha in linhas:
+            linha['km'] = (linha.get('km_endereco')
+                           if linha.get('km_endereco') is not None
+                           else linha.get('km'))
+            if linha.get('precisao_endereco'):
+                linha['geo_precisao'] = linha['precisao_endereco']
 
     if contar:
         total = int(linhas[0]['total_filtrado']) if linhas else 0
@@ -1463,6 +1671,183 @@ def buscar_proximos_filtrado(cur, latitude, longitude, raio_km, limite=248,
 
 
 # ---------------------------------------------------------------------------
+
+def buscar_pontos_mapa_amostra(cur, latitude, longitude, raio_km,
+                                 somente_matrizes=True, situacao=None,
+                                 limite=500):
+    """Pontos de endereco para o mapa, AMOSTRADOS por area visivel.
+
+    A consulta normal de proximidade devolve os N mais proximos; em Piçarras
+    isso concentra os 300 pontos em menos de 1 km ao redor da origem. Para o
+    mapa precisamos de pontos espalhados: amostra por hash do CNPJ (barato),
+    escolhe um ponto por celula de ~220 m e limita o resultado. Sem essa
+    amostragem Penha (6 km) nunca aparecia no zoom inicial.
+    """
+    params = {'lat': latitude, 'lon': longitude, 'raio': raio_km,
+              'limite': limite}
+    params.update(caixa_geografica(latitude, longitude, raio_km))
+    if raio_km > 15:
+        params['amostra'] = 32
+    elif raio_km > 8:
+        params['amostra'] = 16
+    elif raio_km > 4:
+        params['amostra'] = 8
+    elif raio_km > 2:
+        params['amostra'] = 4
+    else:
+        params['amostra'] = 1
+    filtros = []
+    if somente_matrizes:
+        filtros.append('e.cd_matriz_filial = 1')
+    if situacao:
+        params['situacao'] = situacao
+        filtros.append('e.cd_sit_cadastro = %(situacao)s')
+    filtro = (' AND ' + ' AND '.join(filtros)) if filtros else ''
+    hav_g = ('6371 * 2 * asin(sqrt(power(sin(radians((g.latitude - %(lat)s) / 2)), 2)'
+             ' + cos(radians(%(lat)s)) * cos(radians(g.latitude))'
+             ' * power(sin(radians((g.longitude - %(lon)s) / 2)), 2)))')
+    sql = f"""
+        WITH geo AS MATERIALIZED (
+            SELECT g.cnpj_completo, g.latitude, g.longitude, g.precisao,
+                   {hav_g} AS km,
+                   round(g.latitude / 0.002)::int AS cel_lat,
+                   round(g.longitude / 0.002)::int AS cel_lon
+              FROM c_estab_geo g
+             WHERE g.latitude BETWEEN %(lat_min)s AND %(lat_max)s
+               AND g.longitude BETWEEN %(lon_min)s AND %(lon_max)s
+               AND abs(hashtext(g.cnpj_completo::text)) %% %(amostra)s = 0
+               AND {hav_g} <= %(raio)s
+        ), pontos AS (
+            SELECT DISTINCT ON (g.cel_lat, g.cel_lon)
+                   e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv,
+                   g.latitude, g.longitude, g.precisao AS geo_precisao, g.km,
+                   e.nm_fantasia, e.logradouro, e.numero, e.bairro, e.uf,
+                   mg.nome AS municipio_nome
+              FROM geo g
+              JOIN c_estabelecimentos e
+                ON e.cnpj_basico = substr(g.cnpj_completo, 1, 8)
+               AND e.cnpj_ordem = substr(g.cnpj_completo, 9, 4)
+               AND e.cnpj_dv = substr(g.cnpj_completo, 13, 2)
+              LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
+             WHERE TRUE {filtro}
+             ORDER BY g.cel_lat, g.cel_lon, g.km
+        )
+        SELECT * FROM pontos
+         ORDER BY md5(cnpj_basico || cnpj_ordem || cnpj_dv)
+         LIMIT %(limite)s
+    """
+    cur.execute('SET statement_timeout = 4000')
+    try:
+        cur.execute(sql, params)
+        linhas = list(cur.fetchall())
+    finally:
+        try:
+            cur.execute('SET statement_timeout = 0')
+        except Exception:
+            pass
+    if linhas:
+        basicos = sorted({linha['cnpj_basico'] for linha in linhas})
+        cur.execute('SELECT cnpj_basico, razao_social FROM c_empresas '
+                    'WHERE cnpj_basico = ANY(%s)', [basicos])
+        razoes = {r['cnpj_basico']: r['razao_social'] for r in cur.fetchall()}
+        for linha in linhas:
+            linha['razao_social'] = razoes.get(linha['cnpj_basico'])
+            linha['cnpj_completo'] = (linha['cnpj_basico'] + linha['cnpj_ordem']
+                                      + linha['cnpj_dv'])
+            linha['maps_url'] = montar_maps_url(linha)
+    return linhas
+
+
+
+def buscar_pontos_mapa_amostra_cep(cur, latitude, longitude, raio_km,
+                                    somente_matrizes=True, situacao=None,
+                                    limite=500):
+    """Fallback do mapa: pontos por CEP espalhados pela area visivel.
+
+    Cidades muito densas estouram a amostragem de enderecos (c_estab_geo).
+    Aqui lemos os CEPs da caixa (poucos milhares), escolhemos no Python um
+    CEP por celula de ~550 m e buscamos um estabelecimento por CEP. E' barato
+    e espalha os pontos por toda a cidade, sem pegar so os mais proximos.
+    """
+    params = {'lat': latitude, 'lon': longitude, 'raio': raio_km}
+    params.update(caixa_geografica(latitude, longitude, raio_km))
+    cur.execute("""
+        SELECT cep, latitude, longitude
+          FROM c_ceps
+         WHERE latitude BETWEEN %(lat_min)s AND %(lat_max)s
+           AND longitude BETWEEN %(lon_min)s AND %(lon_max)s
+    """, params)
+    candidatos = list(cur.fetchall())
+
+    def distancia(lat, lon):
+        from math import radians, sin, cos, asin, sqrt
+        dlat = radians(float(lat) - latitude)
+        dlon = radians(float(lon) - longitude)
+        a = (sin(dlat / 2) ** 2
+             + cos(radians(latitude)) * cos(radians(float(lat)))
+             * sin(dlon / 2) ** 2)
+        return 6371 * 2 * asin(sqrt(a))
+
+    # Uma celula de ~550 m; se houver mais celulas que o limite, distribui.
+    celulas = {}
+    for c in candidatos:
+        lat = float(c['latitude']); lon = float(c['longitude'])
+        d = distancia(lat, lon)
+        if d > raio_km:
+            continue
+        chave = (round(lat / 0.005), round(lon / 0.005))
+        if chave not in celulas or d < celulas[chave][0]:
+            celulas[chave] = (d, c['cep'], lat, lon)
+    escolhidos = list(celulas.values())
+    if len(escolhidos) > limite:
+        passo = len(escolhidos) / float(limite)
+        escolhidos = [escolhidos[int(i * passo)] for i in range(limite)]
+
+    if not escolhidos:
+        return []
+    coords = {c[1]: (c[2], c[3], c[0]) for c in escolhidos}
+    ceps = sorted(coords)
+    filtros = []
+    if somente_matrizes:
+        filtros.append('e.cd_matriz_filial = 1')
+    if situacao:
+        params['situacao'] = situacao
+        filtros.append('e.cd_sit_cadastro = %(situacao)s')
+    filtro = (' AND ' + ' AND '.join(filtros)) if filtros else ''
+    params['ceps'] = ceps
+    cur.execute(f"""
+        SELECT e.cep, e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv,
+               e.nm_fantasia, emp.razao_social,
+               e.logradouro, e.numero, e.bairro, e.uf,
+               mg.nome AS municipio_nome
+          FROM unnest(%(ceps)s::text[]) AS c(cep)
+          JOIN LATERAL (
+              SELECT e.*
+                FROM c_estabelecimentos e
+               WHERE e.cep = c.cep {filtro}
+               ORDER BY e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv
+               LIMIT 1
+          ) e ON TRUE
+          JOIN c_empresas emp ON emp.cnpj_basico = e.cnpj_basico
+          LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
+    """, params)
+    linhas = []
+    for r in cur.fetchall():
+        cep = r['cep']
+        if cep not in coords:
+            continue
+        lat, lon, km = coords[cep]
+        item = dict(r)
+        item.update({
+            'latitude': lat, 'longitude': lon, 'km': km,
+            'geo_precisao': 'cep',
+            'cnpj_completo': (r['cnpj_basico'] + r['cnpj_ordem'] + r['cnpj_dv']),
+        })
+        item['maps_url'] = montar_maps_url(item)
+        linhas.append(item)
+    return linhas
+
+
 # Densidade do raio (mapa da /proximidade/)
 # ---------------------------------------------------------------------------
 # Mesma varredura da busca (bbox em c_ceps + haversine), mas agrupada em grade
@@ -1488,6 +1873,72 @@ SQL_DENSIDADE = """
      GROUP BY 1, 2
      ORDER BY n DESC
 """
+
+
+def buscar_celulas_mapa(cur, latitude, longitude, raio_km, zoom,
+                         somente_matrizes=True, situacao=None):
+    """Celulas agregadas para o mapa por nivel de detalhe.
+
+    Usa as contagens prontas por CEP (c_ceps_estab / c_ceps_estab_sit) e
+    agrupa os CEPs numa grade que fica mais fina conforme o zoom. Devolve
+    {'grao','celulas','limite','total_empresas'} ou None se faltar a tabela.
+    """
+    if situacao:
+        if not tem_tabela_total(cur, 'c_ceps_estab_sit'):
+            return None
+        tabela = 'c_ceps_estab_sit'
+        filtro_situacao = 'AND ce.cd_sit_cadastro = %(situacao)s'
+    else:
+        if not tem_tabela_total(cur, 'c_ceps_estab'):
+            return None
+        tabela = 'c_ceps_estab'
+        filtro_situacao = ''
+    coluna = 'n_matrizes' if somente_matrizes else 'n_total'
+    if zoom <= 9:
+        grao, limite = 0.1, 300
+    elif zoom <= 11:
+        grao, limite = 0.05, 400
+    elif zoom <= 12:
+        grao, limite = 0.02, 500
+    else:
+        grao, limite = 0.01, 500
+    params = {'lat': latitude, 'lon': longitude, 'raio': raio_km,
+              'grao': grao, 'limite': limite}
+    params.update(caixa_geografica(latitude, longitude, raio_km))
+    if situacao:
+        params['situacao'] = situacao
+    sql = f"""
+        WITH celulas AS MATERIALIZED (
+            SELECT round(c.latitude / %(grao)s)::int AS clat,
+                   round(c.longitude / %(grao)s)::int AS clon,
+                   sum(coalesce(ce.{coluna}, 0))::bigint AS n
+              FROM c_ceps c
+              JOIN {tabela} ce ON ce.cep = c.cep {filtro_situacao}
+             WHERE c.latitude BETWEEN %(lat_min)s AND %(lat_max)s
+               AND c.longitude BETWEEN %(lon_min)s AND %(lon_max)s
+             GROUP BY 1, 2
+            HAVING sum(coalesce(ce.{coluna}, 0)) > 0
+        )
+        SELECT (clat + 0.5) * %(grao)s AS lat,
+               (clon + 0.5) * %(grao)s AS lon,
+               n
+          FROM celulas
+         ORDER BY n DESC
+         LIMIT %(limite)s
+    """
+    cur.execute('SET statement_timeout = 8000')
+    try:
+        cur.execute(sql, params)
+        linhas = list(cur.fetchall())
+    finally:
+        try:
+            cur.execute('SET statement_timeout = 0')
+        except Exception:
+            pass
+    celulas = [[round(float(r['lat']), 5), round(float(r['lon']), 5),
+                int(r['n'])] for r in linhas if r['n']]
+    return {'grao': grao, 'celulas': celulas, 'limite': limite,
+            'total_empresas': sum(c[2] for c in celulas)}
 
 
 def buscar_densidade(cur, latitude, longitude, raio_km, somente_matrizes,

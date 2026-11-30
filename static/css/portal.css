@@ -1768,3 +1768,37 @@ hr { border: 0; border-top: 1px solid var(--p-line); opacity: 1; margin: 1.5rem 
     body { background: #ffffff; color: #000000; }
     .card, .ui-card, .ui-kpi { box-shadow: none; border-color: #cccccc; }
 }
+
+/* Autocomplete de razão social (todas as páginas que têm o campo) */
+.ui-empresa-busca-wrap { position: relative; }
+.ui-empresa-sugestoes {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 2000;
+    max-height: 280px;
+    overflow-y: auto;
+    background: var(--p-surface, #fff);
+    border: 1px solid var(--p-line, #d7e3df);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.16);
+    padding: .25rem;
+}
+.ui-empresa-sugestoes[hidden] { display: none; }
+.ui-empresa-sugestao {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+    border: 0;
+    background: transparent;
+    border-radius: 6px;
+    padding: .38rem .5rem;
+    text-align: left;
+    color: var(--p-ink, #123);
+}
+.ui-empresa-sugestao:hover,
+.ui-empresa-sugestao:focus { background: var(--p-surface-2, #eef7f4); }
+.ui-empresa-sugestao__nome { font-size: .8rem; font-weight: 700; line-height: 1.25; }
+.ui-empresa-sugestao__cnpj { font-size: .68rem; color: var(--p-muted, #5b6b66); }

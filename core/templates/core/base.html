@@ -31,7 +31,7 @@
     <link rel="stylesheet" href="{% static 'css/sistema.css' %}?v=1">
     {% block extra_css %}{% endblock %}
     {# portal.css carrega por ultimo: e a camada visual nova, sobre Bootstrap e sistema.css #}
-    <link rel="stylesheet" href="{% static 'css/portal.css' %}?v=20261126b">
+    <link rel="stylesheet" href="{% static 'css/portal.css' %}?v=20261130a">
 </head>
 <body class="ui-body">
     <a class="ui-skip" href="#conteudo">Ir para o conteúdo</a>
@@ -179,5 +179,6 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
     {% block extra_js %}{% endblock %}
     <script src="{% static 'js/interface-corporativa.js' %}?v=20261126a" defer></script>
+    <script src="{% static 'js/empresa-autocomplete.js' %}?v=20261130a" defer></script>
 </body>
 </html>

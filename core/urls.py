@@ -22,8 +22,20 @@ urlpatterns = [
     # Busca por proximidade (raio em km a partir de CNPJ/CEP/cidade/coordenada)
     path('proximidade/', views.proximidade, name='proximidade'),
 
+    # Busca empresa por nome/CNPJ para localizar no mapa
+    path('proximidade/busca-empresa/', views.proximidade_busca_empresa,
+         name='proximidade_busca_empresa'),
+
     # Densidade do raio em JSON (camada de areas do mapa da proximidade)
     path('proximidade/mapa/', views.proximidade_mapa, name='proximidade_mapa'),
+
+    # Celulas agregadas por nivel de zoom (mapa da proximidade)
+    path('proximidade/mapa/celulas/', views.proximidade_mapa_celulas,
+         name='proximidade_mapa_celulas'),
+
+    # Tiles fixos de celulas (cache por z/x/y)
+    path('proximidade/mapa/tiles/<int:z>/<int:x>/<int:y>/',
+         views.proximidade_mapa_tile, name='proximidade_mapa_tile'),
 
     # Pontos individuais (zoom de quadra: troca a area pelos pontos)
     path('proximidade/mapa/pontos/', views.proximidade_mapa_pontos,

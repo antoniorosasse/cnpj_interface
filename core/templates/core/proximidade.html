@@ -1,11 +1,11 @@
 <!-- /home/neto/cnpj_interface/core/templates/core/proximidade.html -->
 {% extends 'core/base.html' %}
-{% load static num_filters %}
+{% load static num_filters l10n %}
 {% block title %}Proximidade — BusqueCNPJ{% endblock %}
 {% block extra_css %}
 {% if mapa_dados %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endif %}
 {% if mapa_dados %}<link rel="stylesheet" href="{% static 'vendor/maplibre/maplibre-gl.css' %}">{% endif %}
-<link rel="stylesheet" href="{% static 'css/portal-consulta.css' %}?v=20261126j">
+<link rel="stylesheet" href="{% static 'css/portal-consulta.css' %}?v=20261130aa">
 {% endblock %}
 
 {% block content %}
@@ -84,8 +84,19 @@
                                placeholder="CNPJ, CEP, endereço, Cidade/UF ou -26.30,-48.84"
                                value="{{ origem_txt }}" autocomplete="off">
                     </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                        <button type="button" class="btn btn-sm btn-outline-secondary"
+                                id="prox-usar-localizacao"
+                                title="Usa a localização deste celular ou computador como ponto de partida">
+                            <i class="bi bi-crosshair" aria-hidden="true"></i>
+                            Usar minha localização
+                        </button>
+                        <span class="prox-localizacao-status" id="prox-localizacao-status"
+                              role="status" aria-live="polite"></span>
+                    </div>
                     <div class="form-text">
-                        Ex.: Rua do Príncipe, 500, Joinville/SC · 89.201-000 · Joinville/SC · -26.30,-48.84
+                        Ex.: Rua do Príncipe, 500, Joinville/SC · 89.201-000 · Joinville/SC · -26.30,-48.84.
+                        No celular, permita o acesso à localização quando o navegador perguntar.
                     </div>
                 </div>
                 <div class="prox-form__campo prox-form__campo--raio">
@@ -189,12 +200,13 @@
     <aside class="prox-painel" id="prox-painel" hidden aria-labelledby="prox-painel-titulo">
         <header class="prox-painel__topo">
             <h2 class="prox-painel__titulo" id="prox-painel-titulo">
-                Empresas neste ponto
+                Empresas nesta localização
                 <span class="prox-painel__contagem" id="prox-painel-contagem"></span>
             </h2>
             <button type="button" class="prox-painel__fechar" id="prox-painel-fechar"
                     aria-label="Fechar">×</button>
         </header>
+        <p class="prox-painel__explicacao" id="prox-painel-explicacao" hidden></p>
         <input type="search" class="prox-painel__filtro" id="prox-painel-filtro"
                placeholder="Filtrar por nome ou CNPJ" aria-label="Filtrar empresas"
                autocomplete="off" hidden>
@@ -216,15 +228,16 @@
                 </h2>
                 <p class="prox-mapa__sub">
                     Ponto de partida em <strong>{{ origem.rotulo }}</strong>. Cada bolha agrupa
-                    empresas que caem no mesmo ponto: o endereço, quando o CNEFE tem a
-                    coordenada, ou o centro do CEP quando não tem.
+                    empresas que caem no mesmo ponto: o endereço do estabelecimento,
+                    quando disponível, ou o centro do CEP quando não temos essa informação.
                 </p>
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2">
                 {% if not filtrado %}
                 <div class="form-check form-check-inline prox-mapa__toggle">
                     <input class="form-check-input" type="checkbox" id="prox-mapa-densidade" checked>
-                    <label class="form-check-label" for="prox-mapa-densidade">Densidade do raio</label>
+                    <label class="form-check-label" for="prox-mapa-densidade"
+                           title="Mostra áreas com maior concentração de empresas no raio. Não são empresas individuais: são áreas de uma grade.">Densidade do raio</label>
                 </div>
                 {% endif %}
                 {% if filtrado and total and total > resultados|length %}
@@ -234,25 +247,58 @@
                     Mostrar todas as {{ total }} no mapa
                 </button>
                 {% endif %}
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="prox-mapa-medir"
+                        title="Clique em dois pontos do mapa para medir a distância em linha reta">
+                    <i class="bi bi-rulers" aria-hidden="true"></i> Medir distância
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="prox-mapa-medir-limpar"
+                        title="Apagar a medição" hidden>
+                    <i class="bi bi-x-lg" aria-hidden="true"></i> Limpar
+                </button>
                 <span class="prox-mapa__modo" id="prox-mapa-modo"></span>
                 <span class="ui-badge ui-badge--neutral"><i class="bi bi-signpost-2" aria-hidden="true"></i> {{ raio }} km</span>
             </div>
         </div>
         <div class="ui-card__body">
+            <div class="prox-mapa__busca" role="search">
+                <label class="visually-hidden" for="prox-mapa-busca-empresa">Buscar empresa no mapa</label>
+                <div class="ui-input-icon">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="search" id="prox-mapa-busca-empresa" class="form-control form-control-sm"
+                           placeholder="Buscar empresa no mapa (nome ou CNPJ)" autocomplete="off">
+                </div>
+                <button type="button" id="prox-mapa-busca-btn" class="btn btn-sm btn-outline-primary">
+                    <i class="bi bi-crosshair" aria-hidden="true"></i> Localizar
+                </button>
+                <div id="prox-mapa-sugestoes" class="prox-mapa__sugestoes" role="listbox"
+                     aria-label="Empresas encontradas no mapa" hidden></div>
+            </div>
+            <p id="prox-mapa-busca-status" class="prox-mapa__busca-status" role="status" aria-live="polite" hidden></p>
+            <div id="prox-mapa-carregando" class="prox-mapa__carregando" role="status"
+                 aria-live="polite" hidden>
+                <div class="progress" aria-hidden="true">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated"
+                         style="width: 100%"></div>
+                </div>
+                <span>Carregando empresas no mapa…</span>
+            </div>
             <div id="prox-mapa" class="prox-mapa" role="img"
-                 aria-label="Mapa com o ponto de partida e as empresas próximas agrupadas por CEP"
+                 aria-label="Mapa com o ponto de partida e as empresas próximas agrupadas por endereço ou CEP"
                  data-densidade-url="{% if not filtrado %}{% url 'core:proximidade_mapa' %}{% endif %}"
                  data-matrizes="{% if somente_matrizes %}1{% else %}0{% endif %}"
                  data-situacao="{{ situacao }}"
                  data-filtrado="{% if filtrado %}1{% else %}0{% endif %}"
                  data-total-filtrado="{{ total|default:0 }}"></div>
             <p class="prox-mapa__status" id="prox-mapa-status" role="status" aria-live="polite"></p>
+            <p class="prox-mapa__medicao" id="prox-mapa-medicao" role="status" aria-live="polite" hidden></p>
             <p class="prox-mapa__nota">
                 <i class="bi bi-info-circle" aria-hidden="true"></i>
                 <strong>Pino = ponto de partida</strong>; bolha âmbar com número =
-                empresas desta página (o número é quantas caem no mesmo CEP/ponto);
-                área laranja = densidade do raio (clique para abrir a consulta naquele
-                ponto, em nova aba). Use o alvo da tabela para centralizar uma empresa
+                empresas agrupadas na mesma localização (o número é quantas caem
+                no mesmo ponto/CEP);
+                área laranja = concentração de empresas por área (clique para abrir
+                a consulta naquele ponto, em nova aba). A densidade não mostra
+                empresas individuais; é uma grade de calor do raio. Use o alvo da tabela para centralizar uma empresa
                 no mapa.
                 {% if filtrado %}
                 Com filtros de atividade/UF/idade/capital, o mapa mostra as
@@ -262,8 +308,11 @@
                 {% else %}
                 O raio desenhado é o da <strong>última busca</strong>: mudar a régua só
                 vale depois de clicar em Buscar. <strong>Ctrl+roda</strong> dá zoom (a roda
-                sozinha rola a página) e, a partir do <strong>zoom 14</strong>, as áreas
-                laranjas se abrem nos endereços das empresas.
+                sozinha rola a página). Em zoom afastado, as <strong>áreas
+                laranjas</strong> mostram a concentração de empresas; aproxime
+                até o <strong>zoom 14</strong> para abrir os pontos de endereço.
+                Use <strong>Medir distância</strong> para marcar dois pontos e ver
+                a reta em km.
                 {% endif %}
             </p>
         </div>
@@ -281,6 +330,16 @@
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <span class="ui-badge ui-badge--neutral"><i class="bi bi-signpost-2" aria-hidden="true"></i> até {{ raio }} km</span>
+                        <a href="{{ link_ordem }}" class="btn btn-sm btn-outline-secondary"
+                           rel="nofollow" title="Alternar entre distância pelo CEP (raio/total estáveis) e distância pela posição do endereço">
+                            <i class="bi bi-arrows-move" aria-hidden="true"></i> {{ rotulo_ordem }}
+                        </a>
+                        {% if filtrado and tem_endereco %}
+                        <a href="{{ link_raio_endereco }}" class="btn btn-sm btn-outline-primary"
+                           rel="nofollow" title="Testar raio e total calculados pela posição do endereço">
+                            <i class="bi bi-bounding-box" aria-hidden="true"></i> {{ rotulo_raio_endereco }}
+                        </a>
+                        {% endif %}
                         {% if resultados %}
                         <a class="btn btn-sm btn-outline-primary"
                            href="{% url 'exportacao:exportar_proximidade' %}?{{ request.GET.urlencode }}&formato=csv"
@@ -301,6 +360,24 @@
                     </div>
                 </div>
 
+                {% if modo_raio_endereco %}
+                <div class="alert alert-warning py-2" role="status">
+                    <i class="bi bi-cone-striped" aria-hidden="true"></i>
+                    <strong>Modo de teste:</strong> raio, total e paginação
+                    calculados pela <strong>posição do endereço</strong>. Empresas sem
+                    endereço continuam pelo centro do CEP. Compare com o modo CEP
+                    antes de usar em produção.
+                </div>
+                {% elif ordem_endereco %}
+                <div class="alert alert-info py-2" role="status">
+                    <i class="bi bi-info-circle" aria-hidden="true"></i>
+                    Ordenação pela distância da <strong>posição do endereço</strong>.
+                    O raio e o total continuam calculados pelo <strong>CEP</strong>
+                    nesta fase; por isso uma empresa pode aparecer um pouco fora
+                    dos {{ raio }} km pelo endereço. Use “Distância pelo CEP” para
+                    voltar ao modo anterior.
+                </div>
+                {% endif %}
                 {% if resultados %}
                 <div class="consulta-tabela">
                     <div class="table-responsive">
@@ -324,6 +401,14 @@
                                 <tr>
                                     <td class="text-nowrap">
                                         <span class="ui-badge ui-badge--info ui-tnum"><i class="bi bi-geo" aria-hidden="true"></i> {{ linha.km|floatformat:2 }} km</span>
+                                        {% if ordem_endereco and linha.km_cep %}
+                                        <span class="d-block text-muted" style="font-size:.7rem">CEP: {{ linha.km_cep|floatformat:2 }} km</span>
+                                        {% endif %}
+                                        {% if ordem_endereco %}
+                                        <span class="d-block text-muted" style="font-size:.7rem">
+                                            {% if linha.geo_precisao == 'exato' %}endereço localizado{% elif linha.geo_precisao == 'rua' %}referência da rua{% else %}centro do CEP{% endif %}
+                                        </span>
+                                        {% endif %}
                                     </td>
                                     <td><code>{{ linha.cnpj_completo|slice:"0:2" }}.{{ linha.cnpj_completo|slice:"2:5" }}.{{ linha.cnpj_completo|slice:"5:8" }}/{{ linha.cnpj_completo|slice:"8:12" }}-{{ linha.cnpj_completo|slice:"12:14" }}</code></td>
                                     <td><strong class="prox-razao">{{ linha.razao_social|default:"-"|truncatechars:40 }}</strong></td>
@@ -359,17 +444,14 @@
                                         </a>
                                         {% if linha.latitude and linha.longitude %}
                                         <button type="button" class="btn btn-sm btn-outline-secondary prox-centrar"
-                                                data-lat="{{ linha.latitude }}" data-lon="{{ linha.longitude }}"
+                                                data-lat="{{ linha.latitude|unlocalize }}" data-lon="{{ linha.longitude|unlocalize }}"
+                                                {% if linha.latitude_endereco and linha.longitude_endereco %}data-lat-endereco="{{ linha.latitude_endereco|unlocalize }}" data-lon-endereco="{{ linha.longitude_endereco|unlocalize }}"{% endif %}
+                                                data-nome="{{ linha.nm_fantasia|default:linha.razao_social|escape }}"
+                                                data-cnpj="{{ linha.cnpj_completo }}"
                                                 title="Centralizar esta empresa no mapa"
                                                 aria-label="Centralizar {{ linha.razao_social }} no mapa">
                                             <i class="bi bi-crosshair" aria-hidden="true"></i>
                                         </button>
-                                        {% endif %}
-                                        {% if linha.maps_url %}
-                                        <a href="{{ linha.maps_url }}" target="_blank" rel="noopener"
-                                           class="btn btn-sm btn-outline-secondary" title="Abrir no Google Maps">
-                                            <i class="bi bi-geo-alt-fill" aria-hidden="true"></i>
-                                        </a>
                                         {% endif %}
                                     </td>
                                 </tr>
@@ -469,6 +551,54 @@
 <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
 <script src="{% static 'vendor/maplibre/maplibre-gl.js' %}" defer></script>
 <script src="{% static 'vendor/maplibre/leaflet-maplibre-gl.js' %}" defer></script>
-<script src="{% static 'js/prox-mapa.js' %}?v=20261129a" defer></script>
+<script src="{% static 'js/prox-mapa.js' %}?v=20261130aa" defer></script>
+<script>
+(function () {
+    'use strict';
+    var botao = document.getElementById('prox-usar-localizacao');
+    var campo = document.getElementById('prox-origem');
+    var status = document.getElementById('prox-localizacao-status');
+    if (!botao || !campo) return;
+
+    function texto(t, erro) {
+        if (!status) return;
+        status.textContent = t || '';
+        status.classList.toggle('is-erro', !!erro);
+    }
+
+    if (!navigator.geolocation) {
+        botao.disabled = true;
+        botao.title = 'Este navegador não oferece localização.';
+        return;
+    }
+
+    botao.addEventListener('click', function () {
+        botao.disabled = true;
+        texto('Obtendo sua localização…', false);
+        navigator.geolocation.getCurrentPosition(function (pos) {
+            var lat = pos.coords.latitude;
+            var lon = pos.coords.longitude;
+            campo.value = lat.toFixed(6) + ',' + lon.toFixed(6);
+            campo.focus();
+            texto('Localização capturada. Confira o raio e clique em Buscar.', false);
+            botao.disabled = false;
+        }, function (erro) {
+            var msg = 'Não foi possível obter sua localização.';
+            if (erro && erro.code === 1) {
+                msg = 'Permissão de localização negada. Libere no navegador e tente novamente.';
+            } else if (erro && erro.code === 3) {
+                msg = 'A localização demorou demais. Tente novamente.';
+            }
+            texto(msg, true);
+            botao.disabled = false;
+        }, {
+            enableHighAccuracy: true,
+            timeout: 12000,
+            maximumAge: 60000
+        });
+    });
+})();
+</script>
+
 {% endif %}
 {% endblock %}

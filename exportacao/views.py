@@ -547,7 +547,9 @@ def exportar_proximidade(request):
             uf=filtros_extra['uf'],
             idade_anos=filtros_extra['idade'],
             capital_min=filtros_extra['capital'],
-            usar_endereco=(request.GET.get('ordem') != 'cep'),
+            ordenar_por_endereco=(request.GET.get('ordem') == 'endereco'),
+            usar_endereco=(request.GET.get('ordem') == 'endereco'),
+            raio_endereco=(request.GET.get('raio_endereco') == '1'),
         ))
     except Exception:
         logger.exception('Falha ao preparar exportacao de proximidade')

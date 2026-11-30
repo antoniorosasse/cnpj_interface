@@ -52,8 +52,8 @@
     }
 
     function textoPrecisao(precisao) {
-        if (precisao === 'exato') return 'endereço';
-        if (precisao === 'rua') return 'média da rua';
+        if (precisao === 'exato') return 'endereço localizado';
+        if (precisao === 'rua') return 'referência da rua';
         return 'centro do CEP';
     }
 
@@ -69,6 +69,27 @@
 
     function aviso(txt) {
         if (status) status.textContent = txt || '';
+    }
+
+    var carregandoMapa = document.getElementById('prox-mapa-carregando');
+    var carregandoContador = 0;
+    function mostrarCarregando() {
+        carregandoContador += 1;
+        if (carregandoMapa) carregandoMapa.hidden = false;
+        if (el) {
+            el.setAttribute('aria-busy', 'true');
+            el.classList.add('prox-mapa--carregando');
+        }
+    }
+    function esconderCarregando() {
+        carregandoContador = Math.max(0, carregandoContador - 1);
+        if (carregandoContador === 0) {
+            if (carregandoMapa) carregandoMapa.hidden = true;
+            if (el) {
+                el.setAttribute('aria-busy', 'false');
+                el.classList.remove('prox-mapa--carregando');
+            }
+        }
     }
 
     // Fundo proprio: o BC250 do IBGE (limite de municipio, mancha urbana e
@@ -190,16 +211,25 @@
             gl = null;
         }
         if (!gl) return false;
-        // Se o estilo nao carregar em 8 s (rede bloqueada, WebGL sem contexto),
-        // tira a camada e desenha o BC250 para nao ficar um retangulo vazio.
+        // O estilo pode demorar em rede lenta. Antes de cair para o BC250,
+        // espera o evento load; o timeout so e' o ultimo recurso.
+        var estiloPronto = false;
+        try {
+            gl.on('load', function () { estiloPronto = true; });
+            if (gl.isStyleLoaded()) estiloPronto = true;
+        } catch (e) {
+            estiloPronto = false;
+        }
+        // 20 s: o timeout antigo de 8 s tirava o mapa de rua mesmo quando o
+        // estilo ainda estava carregando (principalmente em SP/Curitiba).
         window.setTimeout(function () {
-            if (gl.isStyleLoaded()) return;
+            if (estiloPronto || gl.isStyleLoaded()) return;
             try {
                 mapa.removeLayer(camadaRua);
             } catch (e) { /* ja saiu */ }
             carregarBC250();
             aviso('Mapa de rua indisponível; usando a base do IBGE (BC250).');
-        }, 8000);
+        }, 20000);
         return true;
     }
 
@@ -214,8 +244,7 @@
             elModo.textContent = 'Pontos por endereço (zoom ' + z + ')';
             elModo.classList.add('prox-mapa__modo--ativo');
         } else {
-            elModo.textContent = 'Áreas de densidade · aproxime até o zoom ' + ZOOM_PONTOS +
-                ' para abrir';
+            elModo.textContent = 'Concentração por área · aproxime para endereços';
             elModo.classList.remove('prox-mapa__modo--ativo');
         }
     }
@@ -266,20 +295,255 @@
     // todos" (recorte filtrado completo, sob demanda).
     var camadaPagina = L.featureGroup();
     var gruposPagina = [];
+    var camadaCelulas = L.layerGroup();
+    var celulasPedidas = false;
+    var ultimaChaveCelulas = '';
+    var tokenCelulas = 0;
+    var tokenPontos = 0;
+
+    function coordenadaDe(ponto) {
+        // O CNEFE (c_estab_geo) pode ter a coordenada exata do endereco mesmo
+        // quando o centro do CEP fica a mais de 1 km (caso de Piçarras, CEP
+        // generico). Para o mapa, priorize o endereco; sem ele, usa o CEP.
+        var latE = Number(ponto.lat_endereco);
+        var lonE = Number(ponto.lon_endereco);
+        if (ponto.lat_endereco !== null && ponto.lat_endereco !== undefined
+                && ponto.lon_endereco !== null && ponto.lon_endereco !== undefined
+                && isFinite(latE) && isFinite(lonE)) {
+            return { lat: latE, lon: lonE,
+                     precisao: ponto.precisao_endereco || 'rua' };
+        }
+        return { lat: Number(ponto.lat), lon: Number(ponto.lon),
+                 precisao: ponto.precisao || 'cep' };
+    }
+
+    var pontosMapaAtuais = [];
+    var pontosZoomAtuais = [];
+    var camadaDestaque = L.layerGroup().addTo(mapa);
+    var statusBusca = document.getElementById('prox-mapa-busca-status');
+
+    function avisoBusca(texto, erro) {
+        if (!statusBusca) return;
+        statusBusca.hidden = !texto;
+        statusBusca.textContent = texto || '';
+        statusBusca.classList.toggle('is-erro', !!erro);
+    }
+
+    function pontosParaBusca() {
+        var vistos = {};
+        var itens = [];
+        pontosMapaAtuais.concat(pontosZoomAtuais).forEach(function (p) {
+            var chave = String(p.cnpj || '') + '|' + String(p.lat) + ',' + String(p.lon);
+            if (vistos[chave]) return;
+            vistos[chave] = true;
+            itens.push(p);
+        });
+        return itens;
+    }
+
+    function normalizarBusca(texto) {
+        return String(texto || '').normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    }
+
+    function destacarEmpresa(lat, lon, nome, cnpjEmpresa) {
+        lat = Number(lat); lon = Number(lon);
+        if (!isFinite(lat) || !isFinite(lon)) return;
+        camadaDestaque.clearLayers();
+        var marca = L.circleMarker([lat, lon], {
+            radius: 12, color: '#B91C1C', weight: 3,
+            fillColor: '#F97316', fillOpacity: 0.95
+        });
+        var rotulo = nome || cnpj(cnpjEmpresa) || 'Empresa localizada';
+        marca.bindTooltip(rotulo, {
+            permanent: true, direction: 'top', offset: [0, -12],
+            className: 'prox-mapa__destaque-label'
+        });
+        marca.addTo(camadaDestaque);
+        mapa.setView([lat, lon], Math.max(mapa.getZoom(), 17));
+        if (el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    var sugestoesEl = document.getElementById('prox-mapa-sugestoes');
+    var campoBuscaMapa = document.getElementById('prox-mapa-busca-empresa');
+    var ultimaBuscaNome = '';
+
+    function esconderSugestoes() {
+        if (sugestoesEl) {
+            sugestoesEl.hidden = true;
+            sugestoesEl.innerHTML = '';
+        }
+        if (campoBuscaMapa) campoBuscaMapa.setAttribute('aria-expanded', 'false');
+    }
+
+    function empresasSugeridas(termo, limite) {
+        var vistos = {};
+        var itens = [];
+        var candidatos = pontosParaBusca();
+        for (var i = 0; i < candidatos.length; i++) {
+            var p = candidatos[i];
+            var nome = p.razao || p.nome || cnpj(p.cnpj);
+            var texto = normalizarBusca(nome + ' ' + (p.nome || '') + ' ' + (p.cnpj || ''));
+            if (texto.indexOf(termo) === -1) continue;
+            var chave = normalizarBusca(nome + '|' + (p.cnpj || ''));
+            if (vistos[chave]) continue;
+            vistos[chave] = true;
+            itens.push(p);
+            if (itens.length >= limite) break;
+        }
+        return itens;
+    }
+
+    var sugestoesTimer = null;
+    var sugestoesSeq = 0;
+
+    function renderSugestoes(itens) {
+        if (!sugestoesEl) return;
+        if (!itens || !itens.length) { esconderSugestoes(); return; }
+        sugestoesEl.innerHTML = '';
+        var vistos = {};
+        itens.forEach(function (p) {
+            var chave = String(p.cnpj || '');
+            if (vistos[chave]) return;
+            vistos[chave] = true;
+            var nome = p.razao || p.nome || cnpj(p.cnpj);
+            var botao = document.createElement('button');
+            botao.type = 'button';
+            botao.className = 'prox-mapa__sugestao';
+            botao.setAttribute('role', 'option');
+            botao.innerHTML = '<span class="prox-mapa__sugestao-nome"></span>'
+                + '<span class="prox-mapa__sugestao-cnpj"></span>';
+            botao.querySelector('.prox-mapa__sugestao-nome').textContent = nome;
+            botao.querySelector('.prox-mapa__sugestao-cnpj').textContent = cnpj(p.cnpj);
+            botao.addEventListener('mousedown', function (evento) {
+                evento.preventDefault();
+            });
+            botao.addEventListener('click', function () {
+                campoBuscaMapa.value = nome;
+                esconderSugestoes();
+                buscarEmpresaMapa();
+            });
+            sugestoesEl.appendChild(botao);
+        });
+        sugestoesEl.hidden = false;
+        if (campoBuscaMapa) campoBuscaMapa.setAttribute('aria-expanded', 'true');
+    }
+
+    function buscarEmpresasServidor(termo) {
+        var url = '/proximidade/busca-empresa/?q=' + encodeURIComponent(termo)
+            + '&lat=' + encodeURIComponent(origem[0])
+            + '&lon=' + encodeURIComponent(origem[1]);
+        return fetch(url, { headers: { 'Accept': 'application/json' },
+                            credentials: 'same-origin' })
+            .then(function (resp) {
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                return resp.json();
+            })
+            .then(function (payload) {
+                return (payload && payload.resultados) || [];
+            })
+            .catch(function () { return []; });
+    }
+
+    function mostrarSugestoes() {
+        if (!sugestoesEl || !campoBuscaMapa) return;
+        var termo = normalizarBusca(campoBuscaMapa.value);
+        if (termo.length < 2) { esconderSugestoes(); return; }
+        var locais = empresasSugeridas(termo, 8);
+        if (locais.length) renderSugestoes(locais);
+        else esconderSugestoes();
+        window.clearTimeout(sugestoesTimer);
+        var seq = ++sugestoesSeq;
+        var textoAtual = campoBuscaMapa.value;
+        sugestoesTimer = window.setTimeout(function () {
+            if (seq !== sugestoesSeq) return;
+            if (normalizarBusca(campoBuscaMapa.value) !== termo) return;
+            buscarEmpresasServidor(textoAtual).then(function (remotos) {
+                if (seq !== sugestoesSeq) return;
+                if (normalizarBusca(campoBuscaMapa.value) !== termo) return;
+                var todos = locais.concat(remotos);
+                renderSugestoes(todos.slice(0, 8));
+            });
+        }, 250);
+    }
+
+    function buscarEmpresaMapa() {
+        var campo = campoBuscaMapa;
+        if (!campo) return;
+        var termo = normalizarBusca(campo.value);
+        // Cada clique em Localizar recomeca: apaga destaque e sugestoes antigas.
+        camadaDestaque.clearLayers();
+        esconderSugestoes();
+        if (ultimaBuscaNome
+                && normalizarBusca(campo.value) === normalizarBusca(ultimaBuscaNome)) {
+            campo.value = '';
+            ultimaBuscaNome = '';
+            campo.focus();
+            avisoBusca('Digite o nome ou o CNPJ da próxima empresa.', false);
+            return;
+        }
+        if (!termo) {
+            avisoBusca('Digite o nome ou o CNPJ de uma empresa.', false);
+            campo.focus();
+            return;
+        }
+
+        var alvo = null;
+        var candidatos = pontosParaBusca();
+        for (var i = 0; i < candidatos.length; i++) {
+            var p = candidatos[i];
+            var texto = normalizarBusca(
+                (p.razao || '') + ' ' + (p.nome || '') + ' ' + (p.cnpj || ''));
+            if (texto.indexOf(termo) !== -1) { alvo = p; break; }
+        }
+
+        function concluir(resultado) {
+            if (!resultado) {
+                ultimaBuscaNome = '';
+                avisoBusca('Nenhuma empresa encontrada para "' + campo.value.trim()
+                    + '". Tente outro nome/CNPJ ou aumente o raio do mapa.', true);
+                campo.focus();
+                return;
+            }
+            var coord = coordenadaDe(resultado);
+            var nome = resultado.razao || resultado.nome || cnpj(resultado.cnpj);
+            var k = Number(resultado.km);
+            if (!isFinite(k)) {
+                k = distanciaKm(origem[0], origem[1], Number(coord.lat), Number(coord.lon));
+            }
+            destacarEmpresa(coord.lat, coord.lon, nome, resultado.cnpj);
+            campo.value = nome;
+            ultimaBuscaNome = nome;
+            campo.focus();
+            campo.select();
+            avisoBusca('Empresa localizada: ' + nome + ' · ' + km(k), false);
+        }
+
+        if (alvo) { concluir(alvo); return; }
+        avisoBusca('Buscando empresa…', false);
+        buscarEmpresasServidor(campo.value).then(function (remotos) {
+            concluir(remotos && remotos.length ? remotos[0] : null);
+        });
+    }
 
     function desenharPontos(pontos) {
         camadaPagina.clearLayers();
         gruposPagina = [];
+        pontosMapaAtuais = pontos || [];
         var grupos = {};
         (pontos || []).forEach(function (ponto) {
-            var lat = Number(ponto.lat);
-            var lon = Number(ponto.lon);
+            var coord = coordenadaDe(ponto);
+            var lat = coord.lat;
+            var lon = coord.lon;
             if (!isFinite(lat) || !isFinite(lon)) return;
             var chave = lat.toFixed(5) + ',' + lon.toFixed(5);
             if (!grupos[chave]) {
                 grupos[chave] = { lat: lat, lon: lon, km: Number(ponto.km) || 0, itens: [] };
             }
-            grupos[chave].itens.push(ponto);
+            grupos[chave].itens.push(Object.assign({}, ponto, {
+                precisao: coord.precisao
+            }));
             grupos[chave].km = Math.min(grupos[chave].km, Number(ponto.km) || 0);
         });
 
@@ -297,8 +561,8 @@
                 if (ponto.precisao === 'exato') precisao = 'exato';
                 else if (ponto.precisao === 'rua' && precisao !== 'exato') precisao = 'rua';
             });
-            var rotuloPrecisao = precisao === 'exato' ? 'endereço'
-                : (precisao === 'rua' ? 'rua' : 'centro do CEP');
+            var rotuloPrecisao = precisao === 'exato' ? 'endereço localizado'
+                : (precisao === 'rua' ? 'referência da rua' : 'centro do CEP');
 
             var itens = grupo.itens.slice(0, 8).map(function (ponto) {
                 return '<li><a href="' + esc(ponto.url) + '" target="_blank" rel="noopener">' +
@@ -457,9 +721,9 @@
         });
 
         camadaDensidade = grupo;
-        // No zoom de quadra os pontos individuais substituem a area.
-        // 14 = ZOOM_PONTOS (literal aqui porque a densidade carrega antes)
-        if ((!toggle || toggle.checked) && mapa.getZoom() < 14) grupo.addTo(mapa);
+        // Em zoom afastado a densidade e o nivel de detalhe padrao; no zoom
+        // de rua os pontos individuais substituem as areas.
+        if ((!toggle || toggle.checked) && mapa.getZoom() < ZOOM_PONTOS) grupo.addTo(mapa);
 
         var metros = Math.round((Number(payload.grao) || 0.005) * 111320);
         var texto = fmt(celulas.length) + ' área(s) com empresas na grade de ~' +
@@ -473,7 +737,8 @@
         // CEP) nao conhece esses filtros; o mapa fica so com os pontos da pagina.
         if (el.getAttribute('data-filtrado') === '1') return;
         if (camadaDensidade) {
-            if (!toggle || toggle.checked) camadaDensidade.addTo(mapa);
+            if (toggle && toggle.checked) camadaDensidade.addTo(mapa);
+            else if (mapa.hasLayer(camadaDensidade)) mapa.removeLayer(camadaDensidade);
             return;
         }
         if (densidadePedida) return;
@@ -492,12 +757,14 @@
         var situacao = el.getAttribute('data-situacao');
         if (situacao) params.set('situacao', situacao);
 
+        mostrarCarregando();
         fetch(url + '?' + params.toString(), {
             headers: { 'Accept': 'application/json' },
             credentials: 'same-origin'
         }).then(function (resposta) {
             return resposta.json();
         }).then(function (payload) {
+            esconderCarregando();
             if (payload && payload.erro) {
                 aviso(payload.erro === 'sem-tabela'
                     ? 'Densidade do raio indisponível nesta base; o mapa mostra só as empresas da página.'
@@ -506,6 +773,7 @@
             }
             desenharDensidade(payload);
         }).catch(function () {
+            esconderCarregando();
             aviso('Não foi possível carregar a densidade do raio.');
         });
     }
@@ -513,9 +781,11 @@
     if (toggle) {
         toggle.addEventListener('change', function () {
             if (toggle.checked) {
-                carregarDensidade();
-            } else if (camadaDensidade) {
-                mapa.removeLayer(camadaDensidade);
+                carregarTiles();
+            } else if (camadaCelulas) {
+                if (mapa.hasLayer(camadaCelulas)) mapa.removeLayer(camadaCelulas);
+                camadaCelulas.clearLayers();
+                ultimaChaveCelulas = '';
                 aviso('');
             }
         });
@@ -524,26 +794,38 @@
     // Enquadra o circulo do raio: com 1 km o zoom fica no bairro, com 100 km
     // pega a regiao inteira.
     mapa.fitBounds(circulo.getBounds(), { padding: [16, 16] });
-    carregarDensidade();
 
     // Botoes "centralizar no mapa" da tabela: movem o mapa para o ponto da
     // empresa sem recarregar a pagina (nao gasta consulta).
+    function numeroCoordenada(valor) {
+        if (valor === null || valor === undefined) return NaN;
+        return Number(String(valor).replace(',', '.'));
+    }
+
     Array.prototype.forEach.call(document.querySelectorAll('.prox-centrar'), function (botao) {
         botao.addEventListener('click', function () {
-            var lat = Number(botao.getAttribute('data-lat'));
-            var lon = Number(botao.getAttribute('data-lon'));
-            if (!isFinite(lat) || !isFinite(lon) || !lat || !lon) return;
-            mapa.setView([lat, lon], Math.max(mapa.getZoom(), 16));
-            if (el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            // O template pode renderizar coordenada com virgula (pt-BR) e
+            // linha.latitude nem sempre existe; o data-lat-endereco prioriza
+            // a posicao CNEFE que o mapa esta exibindo.
+            var lat = numeroCoordenada(botao.getAttribute('data-lat-endereco'));
+            var lon = numeroCoordenada(botao.getAttribute('data-lon-endereco'));
+            if (!isFinite(lat) || !isFinite(lon)) {
+                lat = numeroCoordenada(botao.getAttribute('data-lat'));
+                lon = numeroCoordenada(botao.getAttribute('data-lon'));
+            }
+            if (!isFinite(lat) || !isFinite(lon)) return;
+            destacarEmpresa(lat, lon, botao.getAttribute('data-nome'),
+                botao.getAttribute('data-cnpj'));
         });
     });
 
     // ------------------------------------------------------ zoom de quadra
-    // A densidade agrega a grade (uma area com 65 empresas). A partir do zoom
-    // 14 o mapa troca as areas pelos pontos de cada empresa (endpoint
-    // /proximidade/mapa/pontos/), consultando a AREA VISIVEL (nao o raio
-    // inteiro): assim arrastar o mapa carrega as empresas do lugar novo.
-    var ZOOM_PONTOS = 14;
+    // A densidade agrega a grade (uma area com 65 empresas). Os pontos por
+    // endereco agora aparecem em QUALQUER zoom (nao so a partir do 14),
+    // consultando a AREA VISIVEL (nao o raio inteiro): assim arrastar o mapa
+    // carrega as empresas do lugar novo. O limite de 300 pontos evita travar
+    // o mapa em recortes grandes; a densidade continua sendo o resumo do raio.
+    var ZOOM_PONTOS = 0;
     var camadaPontos = L.layerGroup();
     var itensPorGrupo = [];
     var pontosPedidos = false;
@@ -561,24 +843,260 @@
         if (el.getAttribute('data-matrizes') === '1') params.set('matrizes', '1');
         var sit = el.getAttribute('data-situacao');
         if (sit) params.set('situacao', sit);
-        params.set('limite', '300');
+        params.set('limite', '500');
         return {
             chave: centro.lat.toFixed(3) + ',' + centro.lng.toFixed(3) + '|' + mapa.getZoom(),
             url: params.toString()
         };
     }
 
-    function carregarPontosZoom() {
-        if (mapa.getZoom() < ZOOM_PONTOS) {
-            if (mapa.hasLayer(camadaPontos)) mapa.removeLayer(camadaPontos);
-            camadaPontos.clearLayers();
-            pontosPedidos = false;
-            ultimaChavePontos = '';
-            if (toggle && toggle.checked && camadaDensidade && !mapa.hasLayer(camadaDensidade)) {
-                mapa.addLayer(camadaDensidade);
-            }
+    function consultaCelulas() {
+        var centro = mapa.getCenter();
+        var canto = mapa.getBounds().getNorthEast();
+        var raioVista = Math.max(0.5,
+            distanciaKm(centro.lat, centro.lng, canto.lat, canto.lng) * 1.05);
+        // Nao pedir uma area maior que o raio pesquisado (100 km), senao a
+        // grade de 100 km vira uma consulta enorme so para preencher a borda.
+        raioVista = Math.min(raioVista, Math.min(100, raioKm * 1.1));
+        var params = new URLSearchParams();
+        params.set('lat', centro.lat.toFixed(5));
+        params.set('lon', centro.lng.toFixed(5));
+        params.set('raio', raioVista.toFixed(2));
+        params.set('zoom', String(mapa.getZoom()));
+        if (el.getAttribute('data-matrizes') === '1') params.set('matrizes', '1');
+        var sit = el.getAttribute('data-situacao');
+        if (sit) params.set('situacao', sit);
+        return {
+            chave: centro.lat.toFixed(3) + ',' + centro.lng.toFixed(3) +
+                '|' + mapa.getZoom(),
+            url: params.toString()
+        };
+    }
+
+    function desenharCelulas(payload) {
+        camadaCelulas.clearLayers();
+        var celulas = (payload && payload.celulas) || [];
+        if (!celulas.length) {
+            aviso('Sem concentração de empresas nesta área.');
             return;
         }
+        var max = 1;
+        celulas.forEach(function (c) { if (c[2] > max) max = c[2]; });
+        var grao = Number(payload.grao) || 0.05;
+        var raioCelula = Math.max(0.3, grao * 111.32 / 2);
+        celulas.forEach(function (celula) {
+            var n = Number(celula[2]) || 0;
+            var forca = Math.sqrt(n / max);
+            var marca = L.circleMarker([celula[0], celula[1]], {
+                radius: 4 + forca * 16,
+                color: '#B45309',
+                weight: 1,
+                opacity: 0.55,
+                fillColor: '#F59E0B',
+                fillOpacity: 0.25 + forca * 0.45
+            });
+            marca.bindTooltip(fmt(n) + (n > 1 ? ' empresas' : ' empresa') +
+                ' nesta área', { direction: 'top' });
+            var params = new URLSearchParams();
+            params.set('origem', Number(celula[0]).toFixed(6) + ',' +
+                Number(celula[1]).toFixed(6));
+            params.set('raio', raioCelula.toFixed(2));
+            if (el.getAttribute('data-matrizes') === '1') params.set('matrizes', '1');
+            var sit = el.getAttribute('data-situacao');
+            if (sit) params.set('situacao', sit);
+            marca.bindPopup(
+                '<div class="prox-mapa__popup"><strong>' + fmt(n) +
+                (n > 1 ? ' empresas' : ' empresa') + '</strong>' +
+                '<p>concentração nesta área do mapa</p>' +
+                '<a class="btn btn-sm btn-primary prox-mapa__popup-link"' +
+                ' target="_blank" rel="noopener" href="/proximidade/?' +
+                params.toString() + '">Ver empresas nesta área' +
+                ' <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a></div>');
+            camadaCelulas.addLayer(marca);
+        });
+        camadaCelulas.addTo(mapa);
+        if (camadaPontos && mapa.hasLayer(camadaPontos)) mapa.removeLayer(camadaPontos);
+        var total = Number(payload.total_empresas) || 0;
+        var texto = fmt(celulas.length) + ' área(s) · ' + fmt(total) +
+            ' empresas na concentração';
+        if (payload.limite && celulas.length >= payload.limite) {
+            texto += ' (as áreas mais densas)';
+        }
+        aviso(texto);
+    }
+
+    // Cache de tiles so na memoria da sessao. Limite de 80 evita que um
+    // cliente que arrasta o mapa por muito tempo acumule centenas de MB.
+    var cacheTiles = {};
+    var LIMITE_CACHE_TILES = 80;
+    function guardarTile(chave, dados) {
+        cacheTiles[chave] = dados;
+        var chaves = Object.keys(cacheTiles);
+        if (chaves.length > LIMITE_CACHE_TILES) {
+            delete cacheTiles[chaves[0]];
+        }
+    }
+
+    function lonParaTile(lon, z) {
+        return Math.floor((lon + 180) / 360 * Math.pow(2, z));
+    }
+    function latParaTile(lat, z) {
+        var rad = lat * Math.PI / 180;
+        return Math.floor((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) /
+            Math.PI) / 2 * Math.pow(2, z));
+    }
+    function tilesDaVista(z) {
+        var b = mapa.getBounds();
+        var n = Math.pow(2, z);
+        var x1 = Math.max(0, lonParaTile(b.getWest(), z));
+        var x2 = Math.min(n - 1, lonParaTile(b.getEast(), z));
+        var y1 = Math.max(0, latParaTile(b.getNorth(), z));
+        var y2 = Math.min(n - 1, latParaTile(b.getSouth(), z));
+        var lista = [];
+        for (var x = x1; x <= x2; x++) {
+            for (var y = y1; y <= y2; y++) {
+                lista.push([z, x, y]);
+            }
+        }
+        return lista;
+    }
+    function urlTile(tile) {
+        var p = new URLSearchParams();
+        if (el.getAttribute('data-matrizes') === '1') p.set('matrizes', '1');
+        var sit = el.getAttribute('data-situacao');
+        if (sit) p.set('situacao', sit);
+        return '/proximidade/mapa/tiles/' + tile[0] + '/' + tile[1] + '/' +
+            tile[2] + '/?' + p.toString();
+    }
+    function carregarTiles() {
+        if (mapa.getZoom() >= ZOOM_PONTOS) return;
+        if (el.getAttribute('data-filtrado') === '1') return;
+        if (toggle && !toggle.checked) {
+            if (mapa.hasLayer(camadaCelulas)) mapa.removeLayer(camadaCelulas);
+            return;
+        }
+        if (!window.fetch || celulasPedidas) return;
+        var z = Math.max(8, Math.min(12, Math.floor(mapa.getZoom())));
+        var tiles = tilesDaVista(z);
+        while (tiles.length > 20 && z > 6) {
+            z -= 1;
+            tiles = tilesDaVista(z);
+        }
+        if (!tiles.length) return;
+        var chave = tiles.map(function (t) { return t.join('/'); }).join('|');
+        if (chave === ultimaChaveCelulas && camadaCelulas.getLayers().length) return;
+        ultimaChaveCelulas = chave;
+        celulasPedidas = true;
+        var tokenAtual = ++tokenCelulas;
+        mostrarCarregando();
+        var tarefas = tiles.map(function (tile) {
+            var k = tile.join('/');
+            if (cacheTiles[k]) return Promise.resolve(cacheTiles[k]);
+            return fetch(urlTile(tile), {
+                headers: { 'Accept': 'application/json' },
+                credentials: 'same-origin'
+            }).then(function (r) { return r.json(); }).then(function (d) {
+                guardarTile(k, d);
+                return d;
+            }).catch(function () { return null; });
+        });
+        Promise.all(tarefas).then(function (respostas) {
+            esconderCarregando();
+            celulasPedidas = false;
+            if (tokenAtual !== tokenCelulas) return;
+            if (mapa.getZoom() >= ZOOM_PONTOS) return;
+            var vistos = {};
+            var celulas = [];
+            var grao = 0.05;
+            var total = 0;
+            respostas.forEach(function (d) {
+                if (!d || d.erro) return;
+                grao = Number(d.grao) || grao;
+                (d.celulas || []).forEach(function (c) {
+                    var k = c[0].toFixed(5) + ',' + c[1].toFixed(5);
+                    if (vistos[k]) return;
+                    vistos[k] = true;
+                    celulas.push(c);
+                    total += Number(c[2]) || 0;
+                });
+            });
+            if (!celulas.length) {
+                aviso('Sem concentração de empresas nesta área.');
+                return;
+            }
+            desenharCelulas({celulas: celulas, grao: grao,
+                total_empresas: total, limite: 2000});
+        }).catch(function () {
+            esconderCarregando();
+            celulasPedidas = false;
+            if (tokenAtual !== tokenCelulas) return;
+            aviso('Não foi possível carregar a concentração do mapa.');
+        });
+    }
+
+    function carregarCelulas() {
+        if (mapa.getZoom() >= ZOOM_PONTOS) {
+            tokenCelulas += 1;
+            if (mapa.hasLayer(camadaCelulas)) mapa.removeLayer(camadaCelulas);
+            camadaCelulas.clearLayers();
+            return;
+        }
+        if (el.getAttribute('data-filtrado') === '1') return;
+        if (toggle && !toggle.checked) {
+            if (mapa.hasLayer(camadaCelulas)) mapa.removeLayer(camadaCelulas);
+            return;
+        }
+        if (!window.fetch || celulasPedidas) return;
+        var consulta = consultaCelulas();
+        if (consulta.chave === ultimaChaveCelulas
+                && camadaCelulas.getLayers().length) return;
+        ultimaChaveCelulas = consulta.chave;
+        celulasPedidas = true;
+        var tokenAtual = ++tokenCelulas;
+        mostrarCarregando();
+        fetch('/proximidade/mapa/celulas/?' + consulta.url, {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        }).then(function (resposta) {
+            return resposta.json();
+        }).then(function (payload) {
+            esconderCarregando();
+            celulasPedidas = false;
+            if (tokenAtual !== tokenCelulas) return;
+            if (mapa.getZoom() >= ZOOM_PONTOS) return;
+            if (payload && payload.erro) {
+                aviso(payload.erro === 'sem-tabela'
+                    ? 'Concentração indisponível nesta base; aproxime para ver endereços.'
+                    : 'Não foi possível carregar a concentração agora.');
+                return;
+            }
+            desenharCelulas(payload);
+        }).catch(function (erro) {
+            esconderCarregando();
+            celulasPedidas = false;
+            if (tokenAtual !== tokenCelulas) return;
+            aviso('Não foi possível carregar a concentração do mapa.');
+        });
+    }
+
+    function carregarPontosZoom() {
+        if (mapa.getZoom() >= ZOOM_PONTOS && camadaDensidade
+                && mapa.hasLayer(camadaDensidade)) {
+            mapa.removeLayer(camadaDensidade);
+        }
+        if (mapa.getZoom() < ZOOM_PONTOS) {
+            tokenPontos += 1;
+            if (mapa.hasLayer(camadaPontos)) mapa.removeLayer(camadaPontos);
+            camadaPontos.clearLayers();
+            pontosZoomAtuais = [];
+            pontosPedidos = false;
+            ultimaChavePontos = '';
+            carregarTiles();
+            return;
+        }
+        tokenCelulas += 1;
+        if (mapa.hasLayer(camadaCelulas)) mapa.removeLayer(camadaCelulas);
+        camadaCelulas.clearLayers();
         if (!window.fetch || pontosPedidos) return;
         // Com filtro de atividade/UF/idade/capital o endpoint de pontos nao
         // aplica o filtro (ele agrega so por CEP); melhor nao trocar os pontos
@@ -590,18 +1108,29 @@
         }
         ultimaChavePontos = consulta.chave;
         pontosPedidos = true;
+        var tokenAtualPontos = ++tokenPontos;
+        mostrarCarregando();
         fetch('/proximidade/mapa/pontos/?' + consulta.url, {
             headers: { 'Accept': 'application/json' },
             credentials: 'same-origin'
         }).then(function (resposta) {
             return resposta.json();
         }).then(function (payload) {
+            esconderCarregando();
+            pontosPedidos = false;
+            // Resposta que chega depois de o usuario afastar o mapa: nao
+            // desenhar pontos por cima das areas de concentracao.
+            if (tokenAtualPontos !== tokenPontos) return;
+            if (mapa.getZoom() < ZOOM_PONTOS) {
+                return;
+            }
             if (payload && payload.erro) {
                 aviso(payload.erro);
                 pontosPedidos = false;
                 return;
             }
             camadaPontos.clearLayers();
+            pontosZoomAtuais = payload.pontos || [];
             // Varias empresas podem cair na MESMA coordenada (endereco de rua =
             // media do logradouro, ou centro do CEP). Em vez de empilhar bolinhas,
             // agrupa e escreve quantas sao - so o 'exato' (CNEFE com numero) e
@@ -679,13 +1208,19 @@
                 camadaPontos.addLayer(marca);
             });
             camadaPontos.addTo(mapa);
-            if (camadaDensidade) mapa.removeLayer(camadaDensidade);
             var totalPontos = (payload.pontos || []).length;
-            aviso(fmt(totalPontos) + ' empresas na área visível (até 300)' +
-                (totalPontos >= 300 ? ' - aproxime para ver todas' : '') +
+            var limitePontos = Number(payload.limite) || 500;
+            var prefixo = payload.modo === 'cep'
+                ? 'Pontos por CEP (endereço indisponível nesta área). '
+                : '';
+            aviso(prefixo + fmt(totalPontos) + ' empresas na área visível (até '
+                + fmt(limitePontos) + ')' +
+                (totalPontos >= limitePontos ? ' - aproxime para ver mais' : '') +
                 '. Arraste para ver outras.');
         }).catch(function () {
+            esconderCarregando();
             pontosPedidos = false;
+            if (tokenAtualPontos !== tokenPontos) return;
             aviso('Não foi possível carregar os pontos individuais agora.');
         });
     }
@@ -697,16 +1232,49 @@
         if (!painel || !itens || !itens.length) return;
         var n = itens.length;
         var contagem = document.getElementById('prox-painel-contagem');
+        var explicacao = document.getElementById('prox-painel-explicacao');
         var filtro = document.getElementById('prox-painel-filtro');
         var lista = document.getElementById('prox-painel-lista');
         var link = document.getElementById('prox-painel-link');
         if (contagem) {
-            contagem.textContent = '(' + fmt(n) + ' em ' + km(kmRef || itens[0].km) + ')';
+            contagem.textContent = '(' + fmt(n) + ' empresas · '
+                + km(kmRef || itens[0].km) + ' da origem)';
+        }
+        if (explicacao) {
+            var temRua = itens.some(function (item) {
+                return item.precisao === 'rua';
+            });
+            var temGenerico = itens.some(function (item) {
+                return item.cep_generico;
+            });
+            var soExato = itens.every(function (item) {
+                return item.precisao === 'exato';
+            });
+            explicacao.hidden = n <= 1;
+            if (soExato) {
+                explicacao.textContent = 'Estas empresas estão na mesma '
+                    + 'coordenada de endereço e aparecem agrupadas no mapa.';
+            } else if (temRua) {
+                explicacao.textContent = 'A coordenada é a referência da rua. '
+                    + 'Endereços com números diferentes no mesmo logradouro '
+                    + 'podem cair no mesmo ponto do mapa; a posição é aproximada.';
+            } else if (temGenerico) {
+                explicacao.textContent = 'Estas empresas compartilham o CEP '
+                    + 'genérico do município. Endereços diferentes podem cair no '
+                    + 'mesmo ponto; a posição é aproximada.';
+            } else {
+                explicacao.textContent = 'A coordenada é o centro do CEP. '
+                    + 'Endereços diferentes dentro do mesmo CEP podem cair no '
+                    + 'mesmo ponto do mapa; a posição é aproximada.';
+            }
         }
         var linhas = itens.map(function (item) {
+            var endereco = item.endereco
+                ? '<span class="prox-painel__endereco">' + esc(item.endereco) + '</span>'
+                : '';
             return '<li><a href="' + esc(item.url) + '" target="_blank" rel="noopener">' +
                 esc(item.nome) + '</a><span class="prox-mapa__popup-meta">' +
-                esc(cnpj(item.cnpj)) + '</span></li>';
+                esc(cnpj(item.cnpj)) + '</span>' + endereco + '</li>';
         }).join('');
         lista.innerHTML = linhas;
         if (filtro) {
@@ -767,11 +1335,162 @@
         abrirPainelGrupo(Number(botao.getAttribute('data-grupo')));
     });
 
+    var botaoBuscaMapa = document.getElementById('prox-mapa-busca-btn');
+    if (botaoBuscaMapa) botaoBuscaMapa.addEventListener('click', buscarEmpresaMapa);
+    if (campoBuscaMapa) {
+        campoBuscaMapa.setAttribute('aria-expanded', 'false');
+        campoBuscaMapa.addEventListener('input', mostrarSugestoes);
+        campoBuscaMapa.addEventListener('focus', mostrarSugestoes);
+        campoBuscaMapa.addEventListener('click', function () {
+            if (ultimaBuscaNome
+                    && normalizarBusca(campoBuscaMapa.value)
+                        === normalizarBusca(ultimaBuscaNome)) {
+                campoBuscaMapa.select();
+            }
+        });
+        campoBuscaMapa.addEventListener('keydown', function (evento) {
+            if (evento.key === 'Enter') {
+                evento.preventDefault();
+                buscarEmpresaMapa();
+            } else if (evento.key === 'Escape') {
+                esconderSugestoes();
+            }
+        });
+    }
+    document.addEventListener('click', function (evento) {
+        if (sugestoesEl && !sugestoesEl.contains(evento.target)
+                && evento.target !== campoBuscaMapa) {
+            esconderSugestoes();
+        }
+    });
+
+    // ---------------------------------------------------------- regua
+    // Mede a distancia em linha reta entre dois cliques no mapa. Nao faz
+    // consulta: usa apenas as coordenadas do Leaflet (mesma formula haversine).
+    var medindo = false;
+    var pontosMedicao = [];
+    var camadaMedicao = L.layerGroup().addTo(mapa);
+    var btnMedir = document.getElementById('prox-mapa-medir');
+    var btnLimpar = document.getElementById('prox-mapa-medir-limpar');
+    var statusMedicao = document.getElementById('prox-mapa-medicao');
+
+    function limparMedicao(desligar) {
+        pontosMedicao = [];
+        camadaMedicao.clearLayers();
+        if (statusMedicao) {
+            statusMedicao.hidden = true;
+            statusMedicao.textContent = '';
+        }
+        if (btnLimpar) btnLimpar.hidden = true;
+        if (desligar) {
+            medindo = false;
+            el.classList.remove('prox-mapa--medindo');
+            if (btnMedir) {
+                btnMedir.classList.remove('btn-primary');
+                btnMedir.classList.add('btn-outline-secondary');
+                btnMedir.innerHTML = '<i class="bi bi-rulers" aria-hidden="true"></i> '
+                    + 'Medir distância';
+            }
+        }
+    }
+
+    function mostrarMedicao() {
+        if (!statusMedicao || pontosMedicao.length < 2) return;
+        var total = 0;
+        for (var i = 1; i < pontosMedicao.length; i++) {
+            total += pontosMedicao[i - 1].distanceTo(pontosMedicao[i]);
+        }
+        statusMedicao.hidden = false;
+        statusMedicao.textContent = 'Distância em linha reta: ' + km(total / 1000)
+            + ' (clique em outro ponto para recomeçar; Limpar apaga).';
+    }
+
+    if (btnMedir) {
+        btnMedir.addEventListener('click', function () {
+            if (medindo) {
+                limparMedicao(true);
+                return;
+            }
+            limparMedicao(false);
+            medindo = true;
+            el.classList.add('prox-mapa--medindo');
+            btnMedir.classList.remove('btn-outline-secondary');
+            btnMedir.classList.add('btn-primary');
+            btnMedir.innerHTML = '<i class="bi bi-x-lg" aria-hidden="true"></i> Cancelar medição';
+            if (btnLimpar) btnLimpar.hidden = false;
+            if (statusMedicao) {
+                statusMedicao.hidden = false;
+                statusMedicao.textContent = 'Clique no primeiro ponto do mapa.';
+            }
+        });
+    }
+    if (btnLimpar) {
+        btnLimpar.addEventListener('click', function () { limparMedicao(true); });
+    }
+
+    function adicionarPontoMedicao(ponto) {
+        if (!medindo) return;
+        if (!ponto || !isFinite(ponto.lat) || !isFinite(ponto.lng)) return;
+        if (pontosMedicao.length >= 2) {
+            pontosMedicao = [];
+            camadaMedicao.clearLayers();
+        }
+        pontosMedicao.push(ponto);
+        L.circleMarker(ponto, {
+            radius: 4, color: '#0F766E', weight: 2,
+            fillColor: '#ffffff', fillOpacity: 1
+        }).addTo(camadaMedicao);
+        if (pontosMedicao.length === 1) {
+            if (statusMedicao) {
+                statusMedicao.hidden = false;
+                statusMedicao.textContent = 'Primeiro ponto marcado. Clique no segundo ponto.';
+            }
+            return;
+        }
+        L.polyline(pontosMedicao, {
+            color: '#0F766E', weight: 3, opacity: 0.9, dashArray: '6 5'
+        }).addTo(camadaMedicao);
+        var a = pontosMedicao[0];
+        var b = pontosMedicao[1];
+        var meio = L.latLng((a.lat + b.lat) / 2, (a.lng + b.lng) / 2);
+        L.marker(meio, {
+            interactive: false,
+            icon: L.divIcon({
+                className: 'prox-mapa__medicao-label',
+                html: esc(km(a.distanceTo(b) / 1000)),
+                iconSize: null,
+                iconAnchor: [0, 0]
+            })
+        }).addTo(camadaMedicao);
+        mostrarMedicao();
+    }
+
+    mapa.on('click', function (evento) {
+        if (medindo) adicionarPontoMedicao(evento.latlng);
+    });
+
+    // Enquanto mede, o clique em QUALQUER marcador/area tambem vira ponto
+    // da regua; captura antes dos handlers dos marcadores para nao abrir a
+    // lista de empresas no meio da medicao.
+    el.addEventListener('click', function (evento) {
+        if (!medindo || !evento.target || !evento.target.closest) return;
+        if (!evento.target.closest('.leaflet-marker-icon, .leaflet-interactive')) return;
+        evento.preventDefault();
+        evento.stopPropagation();
+        var ponto = mapa.mouseEventToLatLng(evento);
+        adicionarPontoMedicao(ponto);
+    }, true);
+
     var timerPontos = null;
     mapa.on('moveend', function () {
         window.clearTimeout(timerPontos);
-        timerPontos = window.setTimeout(carregarPontosZoom, 300);
+        timerPontos = window.setTimeout(function () {
+            carregarPontosZoom();
+            if (mapa.getZoom() < ZOOM_PONTOS) carregarCelulas();
+        }, 300);
     });
+    window.setTimeout(carregarTiles, 500);
+    window.setTimeout(carregarTiles, 1500);
     carregarPontosZoom();
 
     // O card nasce com altura 0 se o CSS ainda nao aplicou (fonte/layout) e o

@@ -253,8 +253,8 @@ def _resumo(total, exibidas, tem_mais, rotulo, origem_rotulo, raio_km,
         texto += ' A lista está completa.'
     if usar_endereco:
         texto += (
-            ' Distância em linha reta calculada pela coordenada do endereço '
-            '(CNEFE) quando disponível; senão, pelo centroide do CEP '
+            ' Distância em linha reta calculada pela posição do endereço '
+            'quando disponível; senão, pelo centro do CEP '
             '(não é distância de rota).'
         )
     else:
