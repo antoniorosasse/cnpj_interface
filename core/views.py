@@ -1915,7 +1915,7 @@ def proximidade_mapa_pontos(request):
     limite = max(20, min(limite, 500))
     from django.utils import timezone
     versao = timezone.now().strftime('%Y-%m')
-    chave_cache = (f'mapa-pontos:v4:{versao}:{origem_txt}:{raio}:'
+    chave_cache = (f'mapa-pontos:v5:{versao}:{origem_txt}:{raio}:'
                    f'{1 if somente_matrizes else 0}:{situacao}:{limite}')
     try:
         payload_cache = cache.get(chave_cache)
@@ -1943,7 +1943,27 @@ def proximidade_mapa_pontos(request):
                     situacao=SITUACOES[situacao] if situacao else None,
                     limite=limite,
                 )
+                # No zoom de rua usa somente endereco com numero (precisao
+                # exata). O centro de rua as vezes cai na agua (CNEFE).
+                linhas = [linha for linha in linhas
+                          if (linha.get('geo_precisao') or '') == 'exato']
                 mapa_modo = 'endereco'
+                if not linhas:
+                    # Sem endereco exato nessa vista, usa os pontos da
+                    # tabela (centro do CEP) para nao deixar o mapa vazio.
+                    bbox = caixa_geografica(origem['latitude'],
+                                            origem['longitude'], raio)
+                    linhas = buscar_pontos_mapa_cnae_bbox(
+                        cur,
+                        bbox['lat_min'], bbox['lat_max'],
+                        bbox['lon_min'], bbox['lon_max'],
+                        limite=limite,
+                        situacao=SITUACOES[situacao] if situacao else None,
+                        matrizes=somente_matrizes,
+                        uf=(origem.get('uf') if raio <= 25 else None),
+                        permitir_sem_filtro=True,
+                    )
+                    mapa_modo = 'tabela'
             elif tem_tabela_total(cur, 'c_mapa_pontos_cnae'):
                 # Tabela pre-calculada: coordenada pronta, sem o sampler de
                 # enderecos/CEPs (que demorava no zoom de rua).

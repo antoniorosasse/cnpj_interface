@@ -1973,9 +1973,9 @@ def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
                    WHEN 8 THEN 'BAIXADA' END AS situacao_descricao,
                e.dt_ini, p.latitude, p.longitude, 0.0::float8 AS km,
                'exato'::text AS geo_precisao,
-               g.latitude AS latitude_endereco,
-               g.longitude AS longitude_endereco,
-               g.precisao AS precisao_endereco
+               CASE WHEN g.precisao = 'exato' THEN g.latitude END AS latitude_endereco,
+               CASE WHEN g.precisao = 'exato' THEN g.longitude END AS longitude_endereco,
+               CASE WHEN g.precisao = 'exato' THEN g.precisao END AS precisao_endereco
           FROM pontos p
           JOIN c_estabelecimentos e
             ON e.cnpj_basico = substr(p.cnpj_completo, 1, 8)
