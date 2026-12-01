@@ -1890,15 +1890,16 @@ def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
                                  limite=1500, situacao=None, matrizes=False,
                                  faixas_cnae=None, cnaes=None, uf=None,
                                  origem_lat=None, origem_lon=None,
-                                 raio_busca=None):
+                                 raio_busca=None, permitir_sem_filtro=False):
     """Pontos filtrados da tabela exata dentro da caixa visivel do mapa.
 
-    Usado no zoom de rua. Sem ORDER BY por distancia: pega a caixa inteira e
-    amostra por hash do CNPJ, para nao concentrar tudo no centro da tela.
+    Primeiro acha os N CNPJs na tabela de pontos (indice UF/lat/lon) e so
+    depois faz o join com nomes/enderecos. Sem essa CTE o join rodava em mais
+    de um milhao de linhas e demorava dezenas de segundos.
     """
     faixas = [(int(a), int(b)) for a, b in (faixas_cnae or [])]
     lista_cnaes = sorted({int(c) for c in (cnaes or []) if c is not None})
-    if not faixas and not lista_cnaes:
+    if not faixas and not lista_cnaes and not permitir_sem_filtro:
         raise ValueError('sem filtro seletivo')
     params = {'lat_min': lat_min, 'lat_max': lat_max,
               'lon_min': lon_min, 'lon_max': lon_max,
@@ -1920,18 +1921,19 @@ def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
     if lista_cnaes:
         params['cnaes'] = lista_cnaes
         partes.append('p.cnae_subclasse = ANY(%(cnaes)s)')
-    filtros.append('(' + ' OR '.join(partes) + ')')
-    if (origem_lat is not None and origem_lon is not None
-            and raio_busca is not None):
-        params.update({'origem_lat': float(origem_lat),
-                       'origem_lon': float(origem_lon),
-                       'raio_busca': float(raio_busca)})
-        filtros.append(
-            '6371 * 2 * asin(sqrt(power(sin(radians((p.latitude - %(origem_lat)s) / 2)), 2)'
-            ' + cos(radians(%(origem_lat)s)) * cos(radians(p.latitude))'
-            ' * power(sin(radians((p.longitude - %(origem_lon)s) / 2)), 2))) <= %(raio_busca)s')
-    where = ' AND '.join(filtros)
+    if partes:
+        filtros.append('(' + ' OR '.join(partes) + ')')
+    coord = ('p.latitude BETWEEN %(lat_min)s AND %(lat_max)s '
+             'AND p.longitude BETWEEN %(lon_min)s AND %(lon_max)s')
+    where = ' AND '.join(filtros + [coord])
     cur.execute(f"""
+        WITH pontos AS MATERIALIZED (
+            SELECT p.cnpj_completo, p.latitude, p.longitude
+              FROM c_mapa_pontos_cnae p
+             WHERE {where}
+             ORDER BY md5(p.cnpj_completo)
+             LIMIT %(limite)s
+        )
         SELECT e.cnpj_basico || e.cnpj_ordem || e.cnpj_dv AS cnpj_completo,
                e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv,
                e.cd_matriz_filial, e.nm_fantasia, e.logradouro, e.numero,
@@ -1949,7 +1951,7 @@ def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
                NULL::text AS latitude_endereco,
                NULL::text AS longitude_endereco,
                NULL::text AS precisao_endereco
-          FROM c_mapa_pontos_cnae p
+          FROM pontos p
           JOIN c_estabelecimentos e
             ON e.cnpj_basico = substr(p.cnpj_completo, 1, 8)
            AND e.cnpj_ordem = substr(p.cnpj_completo, 9, 4)
@@ -1957,11 +1959,6 @@ def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
           JOIN c_empresas emp ON emp.cnpj_basico = e.cnpj_basico
           LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
           LEFT JOIN c_cnaes cn ON cn.cnae = e.cnae_principal
-         WHERE {where}
-           AND p.latitude BETWEEN %(lat_min)s AND %(lat_max)s
-           AND p.longitude BETWEEN %(lon_min)s AND %(lon_max)s
-         ORDER BY md5(p.cnpj_completo)
-         LIMIT %(limite)s
     """, params)
     linhas = list(cur.fetchall())
     if linhas:

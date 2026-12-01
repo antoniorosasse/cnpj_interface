@@ -1915,32 +1915,49 @@ def proximidade_mapa_pontos(request):
             if not origem:
                 return JsonResponse({'erro': erro}, status=400)
             mapa_modo = 'endereco'
-            try:
-                linhas = buscar_pontos_mapa_amostra(
-                    cur, origem['latitude'], origem['longitude'], raio,
-                    somente_matrizes,
-                    situacao=SITUACOES[situacao] if situacao else None,
+            if tem_tabela_total(cur, 'c_mapa_pontos_cnae'):
+                # Tabela pre-calculada: coordenada pronta, sem o sampler de
+                # enderecos/CEPs (que demorava no zoom de rua).
+                bbox = caixa_geografica(origem['latitude'],
+                                        origem['longitude'], raio)
+                linhas = buscar_pontos_mapa_cnae_bbox(
+                    cur,
+                    bbox['lat_min'], bbox['lat_max'],
+                    bbox['lon_min'], bbox['lon_max'],
                     limite=limite,
+                    situacao=SITUACOES[situacao] if situacao else None,
+                    matrizes=somente_matrizes,
+                    uf=(origem.get('uf') if raio <= 25 else None),
+                    permitir_sem_filtro=True,
                 )
-            except psycopg2.errors.QueryCanceled:
-                # Cidades muito densas (Curitiba/10 km) podem estourar o
-                # tempo da amostragem por endereco. Cai para os pontos por
-                # CEP, que sao baratos, em vez de devolver mapa vazio.
-                logger.warning('Amostragem por endereco expirou; '
-                               'usando pontos por CEP no mapa')
-                mapa_modo = 'cep'
+                mapa_modo = 'tabela'
+            else:
                 try:
-                    conn.close()
-                except Exception:
-                    pass
-                conn = get_postgres_connection()
-                with conn.cursor(cursor_factory=RealDictCursor) as cur_cep:
-                    linhas = buscar_pontos_mapa_amostra_cep(
-                        cur_cep, origem['latitude'], origem['longitude'], raio,
+                    linhas = buscar_pontos_mapa_amostra(
+                        cur, origem['latitude'], origem['longitude'], raio,
                         somente_matrizes,
                         situacao=SITUACOES[situacao] if situacao else None,
                         limite=limite,
                     )
+                except psycopg2.errors.QueryCanceled:
+                    # Cidades muito densas (Curitiba/10 km) podem estourar
+                    # o tempo da amostragem por endereco. Cai para os
+                    # pontos por CEP, que sao baratos.
+                    logger.warning('Amostragem por endereco expirou; '
+                                   'usando pontos por CEP no mapa')
+                    mapa_modo = 'cep'
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    conn = get_postgres_connection()
+                    with conn.cursor(cursor_factory=RealDictCursor) as cur_cep:
+                        linhas = buscar_pontos_mapa_amostra_cep(
+                            cur_cep, origem['latitude'], origem['longitude'],
+                            raio, somente_matrizes,
+                            situacao=SITUACOES[situacao] if situacao else None,
+                            limite=limite,
+                        )
     except Exception as e:
         logger.exception("Erro nos pontos do mapa: %s", e)
         return JsonResponse({'erro': 'Não foi possível carregar os pontos agora.'},

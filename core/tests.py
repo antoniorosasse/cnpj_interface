@@ -1858,10 +1858,12 @@ class PontosDoMapaViewTests(SimpleTestCase):
         resposta = self.client.get('/proximidade/mapa/pontos/', {'raio': '5'})
         self.assertEqual(resposta.status_code, 400)
 
+    @patch('core.views.tem_tabela_total', return_value=False)
     @patch('core.views.buscar_pontos_mapa_amostra')
     @patch('core.views.resolver_origem')
     @patch('core.views.get_postgres_connection')
-    def test_devolve_pontos_com_coordenada(self, conexao, resolver, busca):
+    def test_devolve_pontos_com_coordenada(self, conexao, resolver, busca,
+                                           _tabela):
         conexao.return_value.cursor.return_value.__enter__.return_value = object()
         resolver.return_value = ({'latitude': -26.3, 'longitude': -48.8,
                                   'rotulo': 'Joinville/SC'}, None)
