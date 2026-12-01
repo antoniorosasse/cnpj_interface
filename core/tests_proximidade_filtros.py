@@ -98,12 +98,20 @@ class ProximidadeFiltrosTemplateTests(SimpleTestCase):
     def test_form_tem_campos_de_filtro(self):
         html = self._render()
         self.assertIn('name="atividade"', html)
-        self.assertIn('name="uf"', html)
+        # A UF nao aparece por padrao: a origem ja define a cidade/UF.
+        self.assertNotIn('<select name="uf"', html)
         self.assertIn('name="idade"', html)
         self.assertIn('name="capital"', html)
         self.assertNotIn('name="ativas"', html)
         self.assertIn('name="matrizes"', html)
+
+    def test_form_mostra_uf_quando_veio_do_chat(self):
+        html = self._render(filtros={
+            'atividade': '', 'uf': 'SC', 'idade': None,
+            'capital': None, 'rotulo_filtros': 'SC',
+        })
         self.assertIn('<select name="uf"', html)
+        self.assertIn('UF (filtro do chat)', html)
 
     def test_situacao_inclui_ativa(self):
         html = self._render()
