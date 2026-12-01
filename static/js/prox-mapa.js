@@ -240,6 +240,13 @@
     function atualizarModo() {
         if (!elModo) return;
         var z = mapa.getZoom();
+        if (el.getAttribute('data-filtrado') === '1') {
+            elModo.textContent = z >= ZOOM_PONTOS
+                ? 'Empresas do filtro no mapa (zoom ' + z + ')'
+                : 'Empresas do filtro agrupadas por área';
+            elModo.classList.add('prox-mapa__modo--ativo');
+            return;
+        }
         if (z >= ZOOM_PONTOS) {
             elModo.textContent = 'Pontos por endereço (zoom ' + z + ')';
             elModo.classList.add('prox-mapa__modo--ativo');
@@ -256,6 +263,13 @@
     }
     mapa.on('zoomend', alternarCidades);
     mapa.on('zoomend', atualizarModo);
+    mapa.on('zoomend', function () {
+        if (el.getAttribute('data-filtrado') === '1'
+                && pontosFiltradosAtuais
+                && pontosFiltradosAtuais.length) {
+            desenharPontos(pontosFiltradosAtuais);
+        }
+    });
     window.setTimeout(alternarCidades, 400);
     atualizarModo();
 
@@ -296,6 +310,7 @@
     var camadaPagina = L.featureGroup();
     var gruposPagina = [];
     var camadaCelulas = L.layerGroup();
+    var pontosFiltradosAtuais = null;
     var celulasPedidas = false;
     var ultimaChaveCelulas = '';
     var tokenCelulas = 0;
@@ -532,12 +547,24 @@
         gruposPagina = [];
         pontosMapaAtuais = pontos || [];
         var grupos = {};
+        var filtrado = el.getAttribute('data-filtrado') === '1';
+        if (filtrado) {
+            // No recorte filtrado o cliente recebe todas as empresas do mapa
+            // (ate 2000) e agrupa por uma grade que afina com o zoom. Assim
+            // nao desenhamos 1.682 bolinhas de 1 empresa em zoom de cidade.
+            var z = mapa.getZoom();
+            var grade = z >= 16 ? 0.0002 : z >= 14 ? 0.0005
+                : z >= 12 ? 0.001 : z >= 10 ? 0.005 : 0.02;
+            pontosFiltradosAtuais = pontos || [];
+        }
         (pontos || []).forEach(function (ponto) {
             var coord = coordenadaDe(ponto);
             var lat = coord.lat;
             var lon = coord.lon;
             if (!isFinite(lat) || !isFinite(lon)) return;
-            var chave = lat.toFixed(5) + ',' + lon.toFixed(5);
+            var chave = filtrado
+                ? (Math.round(lat / grade) + ',' + Math.round(lon / grade))
+                : (lat.toFixed(5) + ',' + lon.toFixed(5));
             if (!grupos[chave]) {
                 grupos[chave] = { lat: lat, lon: lon, km: Number(ponto.km) || 0, itens: [] };
             }
@@ -552,7 +579,9 @@
             var n = grupo.itens.length;
             var indiceGrupoPagina = gruposPagina.length;
             gruposPagina.push(grupo);
-            var titulo = grupo.itens[0].endereco || 'CEP sem logradouro';
+            var titulo = (filtrado && n > 1)
+                ? fmt(n) + ' empresas nesta área'
+                : (grupo.itens[0].endereco || 'CEP sem logradouro');
 
             // Precisao do ponto: endereco (CNEFE), rua (media da rua no CEP) ou
             // centro do CEP. Muda o texto do balao.

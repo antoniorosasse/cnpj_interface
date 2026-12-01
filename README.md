@@ -3,6 +3,11 @@
 Consulta de empresas da Receita Federal (dados públicos de CNPJ) + Chat IA
 que traduz perguntas em linguagem natural para SQL.
 
+> **Rotina de atualização mensal da base:** consulte
+> [`../Projetos/docs/ROTINA_MENSAL_CARGAS.md`](../Projetos/docs/ROTINA_MENSAL_CARGAS.md).
+> Ela descreve a carga no ProjetoCargaDados, a publicação na VPS, os índices e a
+> limpeza do cache do mapa.
+
 ## Índice
 
 - [Stack](#stack)
