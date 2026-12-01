@@ -1981,9 +1981,15 @@ def proximidade_mapa_pontos(request):
     for linha in linhas:
         if linha.get('latitude') is None or linha.get('longitude') is None:
             continue
+        # Para desenhar no mapa, usa a coordenada do endereco quando existe
+        # (mesmo em CEP generico); km/precisao seguem a coordenada oficial.
+        lat_mapa = linha.get('latitude_endereco')
+        lon_mapa = linha.get('longitude_endereco')
+        if lat_mapa is None or lon_mapa is None:
+            lat_mapa, lon_mapa = linha['latitude'], linha['longitude']
         pontos.append({
-            'lat': round(float(linha['latitude']), 5),
-            'lon': round(float(linha['longitude']), 5),
+            'lat': round(float(lat_mapa), 5),
+            'lon': round(float(lon_mapa), 5),
             'km': round(float(linha['km']), 2),
             'nome': (linha.get('nm_fantasia') or linha.get('razao_social')
                      or linha['cnpj_completo'])[:60],
@@ -2012,9 +2018,11 @@ def _pontos_mapa(linhas):
         pontos.append({
             'lat': round(float(linha['latitude']), 5),
             'lon': round(float(linha['longitude']), 5),
-            'lat_endereco': None,
-            'lon_endereco': None,
-            'precisao_endereco': None,
+            'lat_endereco': (round(float(linha['latitude_endereco']), 5)
+                             if linha.get('latitude_endereco') is not None else None),
+            'lon_endereco': (round(float(linha['longitude_endereco']), 5)
+                             if linha.get('longitude_endereco') is not None else None),
+            'precisao_endereco': linha.get('precisao_endereco') or None,
             'km': round(float(linha.get('km') or 0), 2),
             'cnpj': linha['cnpj_completo'],
             'nome': (linha.get('nm_fantasia') or linha.get('razao_social')

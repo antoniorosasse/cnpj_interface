@@ -1973,9 +1973,9 @@ def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
                    WHEN 8 THEN 'BAIXADA' END AS situacao_descricao,
                e.dt_ini, p.latitude, p.longitude, 0.0::float8 AS km,
                'exato'::text AS geo_precisao,
-               NULL::text AS latitude_endereco,
-               NULL::text AS longitude_endereco,
-               NULL::text AS precisao_endereco
+               g.latitude AS latitude_endereco,
+               g.longitude AS longitude_endereco,
+               g.precisao AS precisao_endereco
           FROM pontos p
           JOIN c_estabelecimentos e
             ON e.cnpj_basico = substr(p.cnpj_completo, 1, 8)
@@ -1984,6 +1984,7 @@ def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
           JOIN c_empresas emp ON emp.cnpj_basico = e.cnpj_basico
           LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
           LEFT JOIN c_cnaes cn ON cn.cnae = e.cnae_principal
+          LEFT JOIN c_estab_geo g ON g.cnpj_completo = p.cnpj_completo
     """, params)
     linhas = list(cur.fetchall())
     if linhas:
