@@ -1906,6 +1906,16 @@ def proximidade_mapa_pontos(request):
     except (TypeError, ValueError):
         limite = 500
     limite = max(20, min(limite, 500))
+    from django.utils import timezone
+    versao = timezone.now().strftime('%Y-%m')
+    chave_cache = (f'mapa-pontos:{versao}:{origem_txt}:{raio}:'
+                   f'{1 if somente_matrizes else 0}:{situacao}:{limite}')
+    try:
+        payload_cache = cache.get(chave_cache)
+    except Exception:
+        payload_cache = None
+    if payload_cache is not None:
+        return JsonResponse(payload_cache)
 
     conn = None
     try:
@@ -1983,8 +1993,13 @@ def proximidade_mapa_pontos(request):
             'cep_generico': False,
             'endereco': _endereco_curto(linha),
         })
-    return JsonResponse({'pontos': pontos, 'raio': raio, 'limite': limite,
-                         'modo': mapa_modo})
+    payload = {'pontos': pontos, 'raio': raio, 'limite': limite,
+               'modo': mapa_modo}
+    try:
+        cache.set(chave_cache, payload, 30 * 24 * 3600)
+    except Exception:
+        pass
+    return JsonResponse(payload)
 
 
 def _pontos_mapa(linhas):
