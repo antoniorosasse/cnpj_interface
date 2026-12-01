@@ -1389,13 +1389,21 @@
                       ' data-grupo="' + indiceGrupo + '">Ver as ' + fmt(n) + ' empresas</button>' +
                       '<ul class="prox-mapa__popup-lista">' + itens + '</ul>';
 
-                var marca = L.circleMarker([grupo.lat, grupo.lon], {
-                    radius: raio,
-                    color: temExato ? '#0F766E' : '#64748b',
-                    weight: 1.2,
-                    fillColor: temExato ? '#14B8A6' : '#94a3b8',
-                    fillOpacity: temExato ? 0.9 : 0.6
-                });
+                // Grupo (>1) = verde translucido; uma empresa = ponto escuro
+                // solido (quase preto) para nao se confundir com as bolhas.
+                var estiloPonto;
+                if (!temExato) {
+                    estiloPonto = { color: '#64748b', weight: 1.2,
+                                    fillColor: '#94a3b8', fillOpacity: 0.6 };
+                } else if (n === 1) {
+                    estiloPonto = { color: '#F8FAF5', weight: 2,
+                                    fillColor: '#052E16', fillOpacity: 1 };
+                } else {
+                    estiloPonto = { color: '#14532D', weight: 1,
+                                    fillColor: '#16A34A', fillOpacity: 0.42 };
+                }
+                estiloPonto.radius = n === 1 ? 5 : raio;
+                var marca = L.circleMarker([grupo.lat, grupo.lon], estiloPonto);
                 marca.bindTooltip(n > 1 ? fmt(n) + ' empresas'
                     : esc(grupo.itens[0].nome), { direction: 'top' });
                 var tituloBalao = n === 1 ? esc(grupo.itens[0].nome) : '';
