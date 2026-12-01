@@ -725,7 +725,7 @@
    ruas continuar legivel por baixo. O numero fica opaco. */
 .prox-mapa__resultado {
     border-color: #14532D;
-    background: rgba(22, 163, 74, .55);
+    background: rgba(22, 163, 74, .38);
     color: #F8FAF5;
 }
 .prox-mapa--translucido .prox-mapa__resultado { opacity: 1; }
@@ -733,14 +733,14 @@
 /* Uma unica empresa: ponto verde-escuro solido, menor que a bolha de grupo. */
 .prox-mapa__resultado--um {
     border: 2px solid rgba(255, 255, 255, .95);
-    background: #14532D;
+    background: #052E16;
     box-shadow: 0 2px 7px -1px rgba(20, 83, 45, .8);
 }
 .prox-mapa__resultado--um span {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: #14532D;
+    background: #052E16;
 }
 .prox-mapa--translucido .prox-mapa__resultado--um { opacity: 1; }
 
