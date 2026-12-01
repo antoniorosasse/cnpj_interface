@@ -1136,3 +1136,16 @@
     from { transform: translateX(-110%); }
     to   { transform: translateX(310%); }
 }
+
+
+/* Em telas de toque, o ponto individual ganha uma area visual maior sem
+   perder o desenho de ponto escuro. */
+@media (pointer: coarse) {
+    .prox-mapa__resultado--um {
+        border-width: 3px;
+    }
+    .prox-mapa__resultado--um span {
+        width: 9px;
+        height: 9px;
+    }
+}

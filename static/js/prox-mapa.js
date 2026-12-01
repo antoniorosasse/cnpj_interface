@@ -101,6 +101,10 @@
     // center/zoom no construtor: sem uma view o mapa fica "nao carregado" e os
     // layers so entram no onAdd do evento load - ai getBounds() do circulo
     // estoura (this._map undefined). Bug pego com screenshot em 24/11/2026.
+    var TOQUE = false;
+    try {
+        TOQUE = window.matchMedia('(pointer: coarse)').matches;
+    } catch (e) { TOQUE = false; }
     var mapa = L.map(el, {
         center: origem,
         zoom: 13,
@@ -627,11 +631,12 @@
             if (n === 1) {
                 // Uma empresa: ponto escuro e menor, em vez de bolha laranja
                 // com numero 1 (que some no mapa de ruas claro).
+                var lado = TOQUE ? 24 : 16;
                 iconeResultado = L.divIcon({
                     className: 'prox-mapa__resultado prox-mapa__resultado--um',
                     html: '<span aria-hidden="true"></span>',
-                    iconSize: [16, 16],
-                    iconAnchor: [8, 8]
+                    iconSize: [lado, lado],
+                    iconAnchor: [lado / 2, lado / 2]
                 });
             } else {
                 iconeResultado = L.divIcon({
@@ -1402,7 +1407,9 @@
                     estiloPonto = { color: '#14532D', weight: 1,
                                     fillColor: '#16A34A', fillOpacity: 0.42 };
                 }
-                estiloPonto.radius = n === 1 ? 5 : raio;
+                // Em celular/tablet o ponto individual precisa de alvo maior
+                // para o toque; no desktop mantem o ponto discreto.
+                estiloPonto.radius = n === 1 ? (TOQUE ? 9 : 5) : raio;
                 var marca = L.circleMarker([grupo.lat, grupo.lon], estiloPonto);
                 marca.bindTooltip(n > 1 ? fmt(n) + ' empresas'
                     : esc(grupo.itens[0].nome), { direction: 'top' });
