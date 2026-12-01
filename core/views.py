@@ -784,7 +784,7 @@ def lista_empresas(request):
     return aplicar_cookie_visitante(request, resposta)
 
 
-def _params_proximidade(request):
+def _params_proximidade(request, fracionario=False):
     """
     Le origem, raio, matrizes e situacao da querystring.
 
@@ -792,14 +792,18 @@ def _params_proximidade(request):
     dois responderem exatamente a mesma busca. Situacao desconhecida e
     ignorada (mesma nomenclatura da lista de empresas, SITUACOES).
 
-    Devolve (origem_txt, raio, somente_matrizes, situacao).
+    `fracionario=True` preserva raios menores que 1 km usados pelo mapa no
+    zoom de rua (a tela continua com o slider inteiro).
     """
     origem_txt = request.GET.get('origem', '').strip()
     try:
-        raio = int(float(request.GET.get('raio', RAIO_PADRAO_KM)))
+        raio_bruto = float(request.GET.get('raio', RAIO_PADRAO_KM))
     except (TypeError, ValueError):
-        raio = RAIO_PADRAO_KM
-    raio = max(RAIO_MIN_KM, min(RAIO_MAX_KM, raio))
+        raio_bruto = float(RAIO_PADRAO_KM)
+    if fracionario:
+        raio = max(0.1, min(RAIO_MAX_KM, raio_bruto))
+    else:
+        raio = max(RAIO_MIN_KM, min(RAIO_MAX_KM, int(raio_bruto)))
 
     situacao = request.GET.get('situacao', '').strip().upper()
     if situacao not in SITUACOES:
@@ -1610,7 +1614,8 @@ def proximidade_mapa(request):
     """
     from core.proximidade import buscar_densidade
 
-    origem_txt, raio, somente_matrizes, situacao = _params_proximidade(request)
+    origem_txt, raio, somente_matrizes, situacao = _params_proximidade(
+        request, fracionario=True)
     if filtros_proximidade(request)['filtrado']:
         return JsonResponse({'erro': 'filtrado'})
     if not origem_txt:
@@ -1897,7 +1902,8 @@ def proximidade_mapa_pontos(request):
     concentrava tudo em Picarras e escondia Penha). Nao conta consulta nova.
     """
 
-    origem_txt, raio, somente_matrizes, situacao = _params_proximidade(request)
+    origem_txt, raio, somente_matrizes, situacao = _params_proximidade(
+        request, fracionario=True)
     if filtros_proximidade(request)['filtrado']:
         return JsonResponse({'erro': 'filtrado'})
     if not origem_txt:
@@ -1909,7 +1915,7 @@ def proximidade_mapa_pontos(request):
     limite = max(20, min(limite, 500))
     from django.utils import timezone
     versao = timezone.now().strftime('%Y-%m')
-    chave_cache = (f'mapa-pontos:v3:{versao}:{origem_txt}:{raio}:'
+    chave_cache = (f'mapa-pontos:v4:{versao}:{origem_txt}:{raio}:'
                    f'{1 if somente_matrizes else 0}:{situacao}:{limite}')
     try:
         payload_cache = cache.get(chave_cache)
@@ -1926,7 +1932,19 @@ def proximidade_mapa_pontos(request):
             if not origem:
                 return JsonResponse({'erro': erro}, status=400)
             mapa_modo = 'endereco'
-            if tem_tabela_total(cur, 'c_mapa_pontos_cnae'):
+            if (raio < 2
+                    and tem_tabela_total(cur, 'c_estab_geo')):
+                # Zoom de rua: o ponto oficial pode ser o centro do CEP
+                # generico, a 1 km do endereco. Para a area visivel pequena,
+                # amostra a coordenada do endereco (mais fiel no mapa).
+                linhas = buscar_pontos_mapa_amostra(
+                    cur, origem['latitude'], origem['longitude'], raio,
+                    somente_matrizes,
+                    situacao=SITUACOES[situacao] if situacao else None,
+                    limite=limite,
+                )
+                mapa_modo = 'endereco'
+            elif tem_tabela_total(cur, 'c_mapa_pontos_cnae'):
                 # Tabela pre-calculada: coordenada pronta, sem o sampler de
                 # enderecos/CEPs (que demorava no zoom de rua).
                 bbox = caixa_geografica(origem['latitude'],
@@ -2044,7 +2062,8 @@ def proximidade_mapa_filtrado(request):
     maior e devolve os pontos para as bolhas por CEP. Nao conta consulta nova:
     e o mesmo recorte que a tela ja abriu e registrou.
     """
-    origem_txt, raio, somente_matrizes, situacao = _params_proximidade(request)
+    origem_txt, raio, somente_matrizes, situacao = _params_proximidade(
+        request, fracionario=True)
     filtros = filtros_proximidade(request)
     if not filtros['filtrado'] or filtros['erro']:
         return JsonResponse({'erro': 'sem-filtro'}, status=400)
