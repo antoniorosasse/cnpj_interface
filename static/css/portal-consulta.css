@@ -1110,3 +1110,29 @@
     color: var(--p-muted, #5b6b66);
 }
 .prox-localizacao-status.is-erro { color: #b91c1c; font-weight: 600; }
+
+
+/* Barra de progresso da busca da /proximidade/ (submit GET). */
+.prox-busca-carregando {
+    position: sticky;
+    top: 0;
+    z-index: 1200;
+    height: 5px;
+    margin: 0 0 .55rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background: rgba(15, 118, 110, .14);
+}
+.prox-busca-carregando[hidden] { display: none; }
+.prox-busca-carregando span {
+    display: block;
+    width: 38%;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #0F766E, #16A34A, #0F766E);
+    animation: prox-busca-correndo 1.1s linear infinite;
+}
+@keyframes prox-busca-correndo {
+    from { transform: translateX(-110%); }
+    to   { transform: translateX(310%); }
+}

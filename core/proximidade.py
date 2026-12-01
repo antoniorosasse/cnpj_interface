@@ -1815,12 +1815,13 @@ def buscar_proximos_pontos_cnae(cur, latitude, longitude, raio_km,
 
 
 def buscar_proximos_pontos_sem_cnae(cur, latitude, longitude, raio_km,
-                                    limite=20, situacao=None, matrizes=False):
-    """Nearest sem filtro de CNAE usando a tabela de pontos.
+                                    limite=20, situacao=None, matrizes=False,
+                                    depois=None, contar=True):
+    """Busca sem filtro de CNAE na tabela de pontos (lista + total exato).
 
-    A CTE `pontos` acha so os N mais proximos (indice por UF/lat/lon), e o
-    join com nomes/enderecos acontece depois, em 20 linhas. Nos raios grandes
-    (100 km) a consulta antiga estourava o timeout.
+    Usada pela pagina no recorte sem atividade. A CTE `pontos` faz a
+    paginacao keyset por (km, cnpj) e o join de nomes so roda nas linhas da
+    pagina. `contar=False` evita o COUNT em raios muito grandes.
     """
     params = {'lat': latitude, 'lon': longitude, 'raio': raio_km,
               'limite': limite + 1,
@@ -1834,15 +1835,39 @@ def buscar_proximos_pontos_sem_cnae(cur, latitude, longitude, raio_km,
     hav = ('6371 * 2 * asin(sqrt(power(sin(radians((p.latitude - %(lat)s) / 2)), 2)'
            ' + cos(radians(%(lat)s)) * cos(radians(p.latitude))'
            ' * power(sin(radians((p.longitude - %(lon)s) / 2)), 2)))')
-    where = ' AND '.join(filtros + [f'{hav} <= %(raio)s'])
+    cursor_sql = ''
+    if depois:
+        try:
+            depois_km, depois_cnpj = depois
+            depois_cnpj = str(depois_cnpj)
+            if len(depois_cnpj) != 14:
+                raise ValueError
+            params.update({'depois_km': float(depois_km),
+                           'depois_cnpj': depois_cnpj})
+            cursor_sql = (' AND ({hav}, p.cnpj_completo) > '
+                          '(%(depois_km)s, %(depois_cnpj)s)').format(hav=hav)
+        except (TypeError, ValueError):
+            depois = None
+    where = ' AND '.join(filtros + [
+        f'{hav} <= %(raio)s',
+        'p.latitude BETWEEN %(lat_min)s AND %(lat_max)s',
+        'p.longitude BETWEEN %(lon_min)s AND %(lon_max)s',
+    ])
+    total = None
+    if contar:
+        cur.execute(f"""
+            SELECT count(*) AS n
+              FROM c_mapa_pontos_cnae p
+             WHERE {where}
+        """, params)
+        total = int(cur.fetchone()['n'] or 0)
     cur.execute(f"""
         WITH pontos AS MATERIALIZED (
             SELECT p.cnpj_completo, p.latitude, p.longitude, {hav} AS km
               FROM c_mapa_pontos_cnae p
              WHERE {where}
-               AND p.latitude BETWEEN %(lat_min)s AND %(lat_max)s
-               AND p.longitude BETWEEN %(lon_min)s AND %(lon_max)s
-             ORDER BY km
+               {cursor_sql}
+             ORDER BY km, p.cnpj_completo
              LIMIT %(limite)s
         )
         SELECT e.cnpj_basico || e.cnpj_ordem || e.cnpj_dv AS cnpj_completo,
@@ -1883,7 +1908,7 @@ def buscar_proximos_pontos_sem_cnae(cur, latitude, longitude, raio_km,
         for linha in linhas:
             linha['razao_social'] = razoes.get(linha['cnpj_basico'])
             linha['maps_url'] = montar_maps_url(linha)
-    return linhas, tem_mais, None
+    return linhas, tem_mais, total
 
 
 def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,

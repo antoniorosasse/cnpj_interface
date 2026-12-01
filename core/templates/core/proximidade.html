@@ -5,12 +5,16 @@
 {% block extra_css %}
 {% if mapa_dados %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endif %}
 {% if mapa_dados %}<link rel="stylesheet" href="{% static 'vendor/maplibre/maplibre-gl.css' %}">{% endif %}
-<link rel="stylesheet" href="{% static 'css/portal-consulta.css' %}?v=20261201b">
+<link rel="stylesheet" href="{% static 'css/portal-consulta.css' %}?v=20261201q">
 {% endblock %}
 
 {% block content %}
 <div class="proximidade-page">
 
+    <div class="prox-busca-carregando" id="prox-busca-carregando" hidden
+         role="progressbar" aria-label="Buscando empresas" aria-valuetext="Buscando">
+        <span></span>
+    </div>
     <div class="ui-page-head prox-head">
         <div>
             <p class="ui-eyebrow">Inteligência territorial</p>
@@ -606,4 +610,19 @@
     });
 })();
 </script>
+    <script>
+    (function () {
+        'use strict';
+        var barra = document.getElementById('prox-busca-carregando');
+        var form = document.querySelector('.prox-form');
+        if (!barra || !form) return;
+        function esconder() { barra.hidden = true; }
+        window.addEventListener('pageshow', esconder);
+        form.addEventListener('submit', function (evento) {
+            if (evento.defaultPrevented) return;
+            if (!form.checkValidity()) return;
+            barra.hidden = false;
+        });
+    })();
+    </script>
 {% endblock %}

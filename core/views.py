@@ -1234,14 +1234,15 @@ def proximidade(request):
                         # Raio grande sem filtro: a varredura por CEP estoura o
                         # timeout (100 km em Picarras). Usa a tabela de pontos,
                         # que devolve os 20 mais proximos sem full scan no CEP.
-                        if (raio >= 50
-                                and tem_tabela_total(cur, 'c_mapa_pontos_cnae')):
+                        if tem_tabela_total(cur, 'c_mapa_pontos_cnae'):
                             try:
                                 resultados, tem_mais, total = buscar_proximos_pontos_sem_cnae(
                                     cur, origem['latitude'], origem['longitude'],
                                     raio, limite=LIMITE_PAGINA,
                                     situacao=SITUACOES[situacao] if situacao else None,
                                     matrizes=somente_matrizes,
+                                    depois=depois,
+                                    contar=(raio < 50),
                                 )
                                 usou_pontos = True
                                 tem_endereco = False
