@@ -5,7 +5,7 @@
 {% block extra_css %}
 {% if mapa_dados %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endif %}
 {% if mapa_dados %}<link rel="stylesheet" href="{% static 'vendor/maplibre/maplibre-gl.css' %}">{% endif %}
-<link rel="stylesheet" href="{% static 'css/portal-consulta.css' %}?v=20261201a">
+<link rel="stylesheet" href="{% static 'css/portal-consulta.css' %}?v=20261201b">
 {% endblock %}
 
 {% block content %}
@@ -138,8 +138,11 @@
                                value="{{ filtros.atividade }}" autocomplete="off">
                         <div class="form-text">Categoria de atividade (ex.: metalúrgicas, clínicas) ou código CNAE.</div>
                     </div>
+                    {% if filtros.uf %}
+                    {# A UF e' um filtro de resultado, nao a origem. So aparece
+                       quando veio de um link do chat/URL (ex.: "industrias em SC"). #}
                     <div class="prox-form__campo prox-form__campo--uf">
-                        <label class="form-label" for="prox-uf">UF</label>
+                        <label class="form-label" for="prox-uf">UF (filtro do chat)</label>
                         <select name="uf" id="prox-uf" class="form-select">
                             <option value="">Todas</option>
                             {% for sigla, nome in lista_ufs %}
@@ -147,6 +150,7 @@
                             {% endfor %}
                         </select>
                     </div>
+                    {% endif %}
                     <div class="prox-form__campo prox-form__campo--idade">
                         <label class="form-label" for="prox-idade">Aberta há mais de (anos)</label>
                         <input type="number" name="idade" id="prox-idade" class="form-control"
@@ -242,7 +246,7 @@
                 {% endif %}
                 {% if filtrado and total and total > resultados|length %}
                 <button type="button" class="btn btn-sm btn-primary" id="prox-mapa-todos"
-                        data-url="{% url 'core:proximidade_mapa_filtrado' %}?{{ request.GET.urlencode }}&amp;limite=5000">
+                        data-url="{% url 'core:proximidade_mapa_filtrado' %}?{{ request.GET.urlencode }}&amp;limite=30000">
                     <i class="bi bi-pin-map" aria-hidden="true"></i>
                     Mostrar todas as {{ total }} no mapa
                 </button>
@@ -551,7 +555,7 @@
 <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
 <script src="{% static 'vendor/maplibre/maplibre-gl.js' %}" defer></script>
 <script src="{% static 'vendor/maplibre/leaflet-maplibre-gl.js' %}" defer></script>
-<script src="{% static 'js/prox-mapa.js' %}?v=20261201a" defer></script>
+<script src="{% static 'js/prox-mapa.js' %}?v=20261201p" defer></script>
 
 {% endif %}
 

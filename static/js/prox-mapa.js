@@ -110,6 +110,14 @@
     });
     mapa.attributionControl = L.control.attribution({ prefix: false }).addTo(mapa);
     mapa.attributionControl.addAttribution('Base: IBGE · BC250 2026 (1:250.000)');
+
+    // A partir de ~300 m de escala (zoom 16) os marcadores ficam translucidos
+    // para o mapa de ruas continuar legivel por baixo.
+    function atualizarTranslucidez() {
+        el.classList.toggle('prox-mapa--translucido', mapa.getZoom() >= 16);
+    }
+    mapa.on('zoomend', atualizarTranslucidez);
+    atualizarTranslucidez();
     // Zoom com Ctrl (ou Cmd) + rolagem: a roda sozinha continua rolando a
     // pagina, que e o comportamento esperado num mapa embutido.
     el.addEventListener('wheel', function (evento) {
@@ -263,13 +271,6 @@
     }
     mapa.on('zoomend', alternarCidades);
     mapa.on('zoomend', atualizarModo);
-    mapa.on('zoomend', function () {
-        if (el.getAttribute('data-filtrado') === '1'
-                && pontosFiltradosAtuais
-                && pontosFiltradosAtuais.length) {
-            desenharPontos(pontosFiltradosAtuais);
-        }
-    });
     window.setTimeout(alternarCidades, 400);
     atualizarModo();
 
@@ -542,6 +543,12 @@
         });
     }
 
+    function dentroRaioBusca(lat, lon) {
+        if (!dados.origem || dados.origem.lat === undefined || !dados.raio) return true;
+        return distanciaKm(Number(dados.origem.lat), Number(dados.origem.lon),
+                           lat, lon) <= Number(dados.raio) + 0.05;
+    }
+
     function desenharPontos(pontos) {
         camadaPagina.clearLayers();
         gruposPagina = [];
@@ -562,6 +569,7 @@
             var lat = coord.lat;
             var lon = coord.lon;
             if (!isFinite(lat) || !isFinite(lon)) return;
+            if (!filtrado && !dentroRaioBusca(lat, lon)) return;
             var chave = filtrado
                 ? (Math.round(lat / grade) + ',' + Math.round(lon / grade))
                 : (lat.toFixed(5) + ',' + lon.toFixed(5));
@@ -615,12 +623,24 @@
                 ' · ' + rotuloPrecisao + '</p><ul>' + itens + '</ul>' + acao + '</div>';
 
             var tamanho = Math.round(Math.min(38, 24 + Math.log(n + 1) / Math.LN2 * 3));
-            var iconeResultado = L.divIcon({
-                className: 'prox-mapa__resultado',
-                html: '<span>' + fmt(n) + '</span>',
-                iconSize: [tamanho, tamanho],
-                iconAnchor: [tamanho / 2, tamanho]
-            });
+            var iconeResultado;
+            if (n === 1) {
+                // Uma empresa: ponto escuro e menor, em vez de bolha laranja
+                // com numero 1 (que some no mapa de ruas claro).
+                iconeResultado = L.divIcon({
+                    className: 'prox-mapa__resultado prox-mapa__resultado--um',
+                    html: '<span aria-hidden="true"></span>',
+                    iconSize: [16, 16],
+                    iconAnchor: [8, 8]
+                });
+            } else {
+                iconeResultado = L.divIcon({
+                    className: 'prox-mapa__resultado',
+                    html: '<span>' + fmt(n) + '</span>',
+                    iconSize: [tamanho, tamanho],
+                    iconAnchor: [tamanho / 2, tamanho]
+                });
+            }
             var marca = L.marker([grupo.lat, grupo.lon], {
                 icon: iconeResultado,
                 zIndexOffset: 1000,
@@ -701,6 +721,18 @@
 
     function desenharDensidade(payload) {
         var celulas = (payload && payload.celulas) || [];
+        var graoPayload = Number(payload.grao) || 0.05;
+        if (el.getAttribute('data-filtrado') !== '1') {
+            // A celula e' uma area: so entra se a area inteira estiver dentro
+            // do raio. Assim nada "escapa" pela borda do circulo.
+            var raioCelulaGraus = Math.max(0.3, graoPayload * 111.32 / 2);
+            celulas = celulas.filter(function (c) {
+                return dentroRaioBusca(Number(c[0]), Number(c[1]))
+                    && (distanciaKm(Number(dados.origem.lat), Number(dados.origem.lon),
+                                    Number(c[0]), Number(c[1])) + raioCelulaGraus)
+                       <= (Number(dados.raio) + 0.05);
+            });
+        }
         if (!celulas.length) {
             aviso('Sem densidade para mostrar neste raio.');
             return;
@@ -854,7 +886,7 @@
     // consultando a AREA VISIVEL (nao o raio inteiro): assim arrastar o mapa
     // carrega as empresas do lugar novo. O limite de 300 pontos evita travar
     // o mapa em recortes grandes; a densidade continua sendo o resumo do raio.
-    var ZOOM_PONTOS = 0;
+    var ZOOM_PONTOS = 14;
     var camadaPontos = L.layerGroup();
     var itensPorGrupo = [];
     var pontosPedidos = false;
@@ -905,6 +937,18 @@
     function desenharCelulas(payload) {
         camadaCelulas.clearLayers();
         var celulas = (payload && payload.celulas) || [];
+        var graoPayload = Number(payload.grao) || 0.05;
+        if (el.getAttribute('data-filtrado') !== '1' && dados.origem
+                && dados.origem.lat !== undefined && dados.raio) {
+            // So entra a celula cuja area inteira esta dentro do raio; nada
+            // escapa pela borda do circulo.
+            var raioCelulaGraus = Math.max(0.3, graoPayload * 111.32 / 2);
+            celulas = celulas.filter(function (c) {
+                return (distanciaKm(Number(dados.origem.lat), Number(dados.origem.lon),
+                                    Number(c[0]), Number(c[1])) + raioCelulaGraus)
+                       <= (Number(dados.raio) + 0.05);
+            });
+        }
         if (!celulas.length) {
             aviso('Sem concentração de empresas nesta área.');
             return;
@@ -918,11 +962,11 @@
             var forca = Math.sqrt(n / max);
             var marca = L.circleMarker([celula[0], celula[1]], {
                 radius: 4 + forca * 16,
-                color: '#B45309',
+                color: '#14532D',
                 weight: 1,
-                opacity: 0.55,
-                fillColor: '#F59E0B',
-                fillOpacity: 0.25 + forca * 0.45
+                opacity: 0.35,
+                fillColor: '#16A34A',
+                fillOpacity: 0.15 + forca * 0.30
             });
             marca.bindTooltip(fmt(n) + (n > 1 ? ' empresas' : ' empresa') +
                 ' nesta área', { direction: 'top' });
@@ -945,7 +989,9 @@
         });
         camadaCelulas.addTo(mapa);
         if (camadaPontos && mapa.hasLayer(camadaPontos)) mapa.removeLayer(camadaPontos);
-        var total = Number(payload.total_empresas) || 0;
+        var total = celulas.reduce(function (soma, c) {
+            return soma + (Number(c[2]) || 0);
+        }, 0);
         var texto = fmt(celulas.length) + ' área(s) · ' + fmt(total) +
             ' empresas na concentração';
         if (payload.limite && celulas.length >= payload.limite) {
@@ -997,6 +1043,114 @@
         return '/proximidade/mapa/tiles/' + tile[0] + '/' + tile[1] + '/' +
             tile[2] + '/?' + p.toString();
     }
+    function parametrosFiltrados() {
+        var p = new URLSearchParams(window.location.search);
+        ['origem', 'raio', 'page', 'pbase', 'limite', 'last_cnpj',
+         'last_razao', 'dir', 'ordem', 'pergunta', 'resposta'].forEach(
+            function (k) { p.delete(k); });
+        // Recorte original: o mapa nunca deve mostrar empresa fora do raio
+        // pesquisado, mesmo depois de arrastar/afastar.
+        if (dados.origem && dados.raio) {
+            if (dados.origem.lat !== undefined && dados.origem.lon !== undefined) {
+                p.set('origem_lat', Number(dados.origem.lat).toFixed(6));
+                p.set('origem_lon', Number(dados.origem.lon).toFixed(6));
+            }
+            p.set('raio_busca', String(dados.raio));
+        }
+        return p;
+    }
+
+    function consultaCelulasFiltradas() {
+        var centro = mapa.getCenter();
+        var canto = mapa.getBounds().getNorthEast();
+        var raioVista = Math.max(0.5,
+            distanciaKm(centro.lat, centro.lng, canto.lat, canto.lng) * 1.05);
+        var p = parametrosFiltrados();
+        p.set('lat', centro.lat.toFixed(5));
+        p.set('lon', centro.lng.toFixed(5));
+        p.set('raio', raioVista.toFixed(2));
+        p.set('zoom', String(mapa.getZoom()));
+        return {
+            chave: centro.lat.toFixed(3) + ',' + centro.lng.toFixed(3) +
+                '|' + mapa.getZoom() + '|' + p.toString(),
+            url: p.toString()
+        };
+    }
+
+    function carregarCelulasFiltradas() {
+        if (mapa.getZoom() >= ZOOM_PONTOS) return;
+        if (!window.fetch || celulasPedidas) return;
+        var consulta = consultaCelulasFiltradas();
+        if (consulta.chave === ultimaChaveCelulas
+                && camadaCelulas.getLayers().length) return;
+        ultimaChaveCelulas = consulta.chave;
+        celulasPedidas = true;
+        var tokenAtual = ++tokenCelulas;
+        mostrarCarregando();
+        fetch('/proximidade/mapa/celulas-filtrado/?' + consulta.url, {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        }).then(function (r) { return r.json(); }).then(function (payload) {
+            esconderCarregando();
+            celulasPedidas = false;
+            if (tokenAtual !== tokenCelulas) return;
+            if (mapa.getZoom() >= ZOOM_PONTOS) return;
+            if (payload && payload.erro) {
+                aviso(payload.erro === 'filtro-complexo'
+                    ? 'Este filtro usa idade/capital; use “Mostrar todas” para o mapa detalhado.'
+                    : 'Não foi possível carregar a concentração filtrada agora.');
+                return;
+            }
+            if (mapa.hasLayer(camadaPagina)) mapa.removeLayer(camadaPagina);
+            desenharCelulas(payload);
+        }).catch(function () {
+            esconderCarregando();
+            celulasPedidas = false;
+            if (tokenAtual !== tokenCelulas) return;
+            aviso('Não foi possível carregar a concentração filtrada agora.');
+        });
+    }
+
+    function carregarPontosFiltradosViewport() {
+        if (mapa.getZoom() < ZOOM_PONTOS) return;
+        if (!window.fetch || pontosPedidos) return;
+        var b = mapa.getBounds();
+        var p = parametrosFiltrados();
+        p.set('bbox', [
+            b.getSouth().toFixed(5), b.getNorth().toFixed(5),
+            b.getWest().toFixed(5), b.getEast().toFixed(5)
+        ].join(','));
+        p.set('limite', '1500');
+        var chave = p.toString();
+        if (chave === ultimaChavePontos && camadaPontos.getLayers().length) return;
+        ultimaChavePontos = chave;
+        pontosPedidos = true;
+        var tokenAtual = ++tokenPontos;
+        mostrarCarregando();
+        fetch('/proximidade/mapa/filtrado/?' + chave, {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        }).then(function (r) { return r.json(); }).then(function (payload) {
+            esconderCarregando();
+            pontosPedidos = false;
+            if (tokenAtual !== tokenPontos) return;
+            if (mapa.getZoom() < ZOOM_PONTOS) return;
+            if (payload && payload.erro) {
+                aviso('Não foi possível carregar os pontos filtrados agora.');
+                return;
+            }
+            if (mapa.hasLayer(camadaCelulas)) mapa.removeLayer(camadaCelulas);
+            camadaCelulas.clearLayers();
+            desenharPontos(payload.pontos || []);
+            aviso(fmt(payload.exibidas) + ' empresas na área visível');
+        }).catch(function () {
+            esconderCarregando();
+            pontosPedidos = false;
+            if (tokenAtual !== tokenPontos) return;
+            aviso('Não foi possível carregar os pontos filtrados agora.');
+        });
+    }
+
     function carregarTiles() {
         if (mapa.getZoom() >= ZOOM_PONTOS) return;
         if (el.getAttribute('data-filtrado') === '1') return;
@@ -1109,6 +1263,12 @@
     }
 
     function carregarPontosZoom() {
+        if (el.getAttribute('data-filtrado') !== '1'
+                && mapa.hasLayer(camadaPagina)) {
+            // A bolha das 20 empresas da pagina nao deve ficar congelada
+            // sobre a densidade/pontos quando o usuario muda o zoom.
+            mapa.removeLayer(camadaPagina);
+        }
         if (mapa.getZoom() >= ZOOM_PONTOS && camadaDensidade
                 && mapa.hasLayer(camadaDensidade)) {
             mapa.removeLayer(camadaDensidade);
@@ -1120,17 +1280,21 @@
             pontosZoomAtuais = [];
             pontosPedidos = false;
             ultimaChavePontos = '';
-            carregarTiles();
+            if (el.getAttribute('data-filtrado') === '1') {
+                carregarCelulasFiltradas();
+            } else {
+                carregarTiles();
+            }
             return;
         }
         tokenCelulas += 1;
         if (mapa.hasLayer(camadaCelulas)) mapa.removeLayer(camadaCelulas);
         camadaCelulas.clearLayers();
         if (!window.fetch || pontosPedidos) return;
-        // Com filtro de atividade/UF/idade/capital o endpoint de pontos nao
-        // aplica o filtro (ele agrega so por CEP); melhor nao trocar os pontos
-        // filtrados da pagina pelos pontos sem filtro.
-        if (el.getAttribute('data-filtrado') === '1') return;
+        if (el.getAttribute('data-filtrado') === '1') {
+            carregarPontosFiltradosViewport();
+            return;
+        }
         var consulta = consultaPontos();
         if (consulta.chave === ultimaChavePontos && camadaPontos.getLayers().length) {
             return;
@@ -1159,13 +1323,18 @@
                 return;
             }
             camadaPontos.clearLayers();
-            pontosZoomAtuais = payload.pontos || [];
+            // O sampler de enderecos e por area visivel; corta o que estiver
+            // fora do raio pesquisado (ex.: 100 km em Picarras).
+            var pontosVisiveis = (payload.pontos || []).filter(function (ponto) {
+                return dentroRaioBusca(Number(ponto.lat), Number(ponto.lon));
+            });
+            pontosZoomAtuais = pontosVisiveis;
             // Varias empresas podem cair na MESMA coordenada (endereco de rua =
             // media do logradouro, ou centro do CEP). Em vez de empilhar bolinhas,
             // agrupa e escreve quantas sao - so o 'exato' (CNEFE com numero) e
             // realmente um ponto de endereco individual.
             var gruposPontos = {};
-            (payload.pontos || []).forEach(function (ponto) {
+            pontosVisiveis.forEach(function (ponto) {
                 var chave = Number(ponto.lat).toFixed(5) + ',' + Number(ponto.lon).toFixed(5);
                 if (!gruposPontos[chave]) {
                     gruposPontos[chave] = { lat: ponto.lat, lon: ponto.lon, itens: [] };

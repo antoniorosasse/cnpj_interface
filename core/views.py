@@ -43,6 +43,9 @@ from core.proximidade import (
     buscar_proximos_filtrado_raio_endereco,
     buscar_pontos_mapa_amostra,
     buscar_pontos_mapa_amostra_cep,
+    buscar_proximos_pontos_cnae,
+    buscar_proximos_pontos_sem_cnae,
+    buscar_pontos_mapa_cnae_bbox,
     buscar_celulas_mapa,
     cursor_do_token,
     cursor_para_pagina,
@@ -1151,7 +1154,36 @@ def proximidade(request):
                                 depois=depois,
                             )
                         else:
-                            try:
+                            usou_pontos = False
+                            if tem_tabela_total(cur, 'c_mapa_pontos_cnae'):
+                                try:
+                                    resultados, tem_mais, total = buscar_proximos_pontos_cnae(
+                                        cur, origem['latitude'], origem['longitude'],
+                                        raio,
+                                        limite=LIMITE_PAGINA,
+                                        situacao=SITUACOES[situacao] if situacao else None,
+                                        matrizes=somente_matrizes,
+                                        faixas_cnae=filtros['faixas'],
+                                        cnaes=filtros['cnaes'],
+                                        uf=filtros['uf'],
+                                        dt_ini_antes_de=(data_ha_anos(filtros['idade'])
+                                                         if filtros['idade'] else None),
+                                        capital_min=filtros['capital'],
+                                        depois=depois,
+                                    )
+                                    usou_pontos = True
+                                except psycopg2.Error:
+                                    logger.exception(
+                                        'Tabela de pontos falhou na pagina; '
+                                        'usando motor antigo')
+                                    try:
+                                        conn.rollback()
+                                    except Exception:
+                                        pass
+                            if usou_pontos:
+                                pass
+                            else:
+                              try:
                                 resultados, tem_mais, total = buscar_proximos_filtrado(
                                     cur, origem['latitude'], origem['longitude'],
                                     raio,
@@ -1168,7 +1200,7 @@ def proximidade(request):
                                     usar_endereco=tem_endereco,
                                     ordenar_por_endereco=tem_endereco,
                                 )
-                            except psycopg2.errors.QueryCanceled:
+                              except psycopg2.errors.QueryCanceled:
                                 conn.rollback()
                                 logger.warning(
                                     'Busca filtrada por endereco expirou; '
@@ -1198,35 +1230,60 @@ def proximidade(request):
                             if not tem_endereco:
                                 _aplicar_endereco_geo(cur, resultados)
                     else:
-                        if ordem == 'endereco':
+                        usou_pontos = False
+                        # Raio grande sem filtro: a varredura por CEP estoura o
+                        # timeout (100 km em Picarras). Usa a tabela de pontos,
+                        # que devolve os 20 mais proximos sem full scan no CEP.
+                        if (raio >= 50
+                                and tem_tabela_total(cur, 'c_mapa_pontos_cnae')):
                             try:
-                                resultados, tem_mais, total = buscar_proximos_endereco(
+                                resultados, tem_mais, total = buscar_proximos_pontos_sem_cnae(
                                     cur, origem['latitude'], origem['longitude'],
-                                    raio, somente_matrizes, depois,
+                                    raio, limite=LIMITE_PAGINA,
                                     situacao=SITUACOES[situacao] if situacao else None,
+                                    matrizes=somente_matrizes,
                                 )
-                            except psycopg2.errors.QueryCanceled:
-                                conn.rollback()
-                                logger.warning(
-                                    'Busca por endereco expirou; '
-                                    'refazendo pelo CEP')
-                                ordem = 'cep'
+                                usou_pontos = True
                                 tem_endereco = False
-                                aviso = ('A ordenação pelo endereço demorou '
-                                         'nesta busca; mostrando pelo CEP.')
+                                ordem = 'cep'
+                            except psycopg2.Error:
+                                logger.warning(
+                                    'Pontos para raio grande expiraram; '
+                                    'usando motor antigo')
+                                try:
+                                    conn.rollback()
+                                except Exception:
+                                    pass
+                        if not usou_pontos:
+                            if ordem == 'endereco':
+                                try:
+                                    resultados, tem_mais, total = buscar_proximos_endereco(
+                                        cur, origem['latitude'], origem['longitude'],
+                                        raio, somente_matrizes, depois,
+                                        situacao=SITUACOES[situacao] if situacao else None,
+                                    )
+                                except psycopg2.errors.QueryCanceled:
+                                    conn.rollback()
+                                    logger.warning(
+                                        'Busca por endereco expirou; '
+                                        'refazendo pelo CEP')
+                                    ordem = 'cep'
+                                    tem_endereco = False
+                                    aviso = ('A ordenação pelo endereço demorou '
+                                             'nesta busca; mostrando pelo CEP.')
+                                    resultados, tem_mais, total = buscar_proximos(
+                                        cur, origem['latitude'], origem['longitude'],
+                                        raio, somente_matrizes, depois,
+                                        situacao=SITUACOES[situacao] if situacao else None,
+                                    )
+                                    _aplicar_endereco_geo(cur, resultados)
+                            else:
                                 resultados, tem_mais, total = buscar_proximos(
                                     cur, origem['latitude'], origem['longitude'],
                                     raio, somente_matrizes, depois,
                                     situacao=SITUACOES[situacao] if situacao else None,
                                 )
                                 _aplicar_endereco_geo(cur, resultados)
-                        else:
-                            resultados, tem_mais, total = buscar_proximos(
-                                cur, origem['latitude'], origem['longitude'],
-                                raio, somente_matrizes, depois,
-                                situacao=SITUACOES[situacao] if situacao else None,
-                            )
-                            _aplicar_endereco_geo(cur, resultados)
                     ufs_mapa = _ufs_do_mapa(cur, origem['latitude'],
                                              origem['longitude'], raio)
         except Exception as e:
@@ -1584,6 +1641,137 @@ def proximidade_mapa(request):
                          'somente_matrizes': somente_matrizes})
 
 
+def proximidade_mapa_celulas_filtrado(request):
+    """Celulas agregadas de um recorte filtrado, para o zoom afastado do mapa.
+
+    Usa c_mapa_cnae (contagem por celula/CNAE). Filtros de idade/capital nao
+    existem nessa tabela; nesse caso o cliente deve usar o carregamento manual.
+    """
+    from django.core.cache import cache
+    from django.utils import timezone
+    from core.proximidade import buscar_celulas_mapa
+
+    filtros = filtros_proximidade(request)
+    if not filtros['filtrado'] or filtros['erro']:
+        return JsonResponse({'erro': 'sem-filtro'}, status=400)
+    if filtros['idade'] or filtros['capital']:
+        return JsonResponse({'erro': 'filtro-complexo'}, status=400)
+    try:
+        lat = float(request.GET.get('lat'))
+        lon = float(request.GET.get('lon'))
+        raio = float(request.GET.get('raio'))
+        zoom = int(float(request.GET.get('zoom', 10)))
+        origem_lat = float(request.GET.get('origem_lat') or lat)
+        origem_lon = float(request.GET.get('origem_lon') or lon)
+        raio_busca = float(request.GET.get('raio_busca') or 0)
+    except (TypeError, ValueError):
+        return JsonResponse({'erro': 'parametros'}, status=400)
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return JsonResponse({'erro': 'parametros'}, status=400)
+    raio = max(0.5, min(raio, 150.0))
+    zoom = max(1, min(zoom, 13))
+    matrizes = request.GET.get('matrizes') == '1'
+    situacao = (request.GET.get('situacao') or '').strip().upper()
+    situacao_codigo = SITUACOES.get(situacao) if situacao else None
+    faixas = filtros['faixas']
+    cnaes = filtros['cnaes']
+    if not faixas and not cnaes:
+        return JsonResponse({'erro': 'sem-filtro'}, status=400)
+    uf = (filtros['uf'] or '').strip().upper()[:2]
+    # Grade por zoom: 5,5 km no afastado, 2,2 km no medio e 1,1 km no detalhe.
+    fator = 5 if zoom <= 9 else 2 if zoom <= 11 else 1
+    chave = (f'mapa-celulas-filt:{timezone.now():%Y-%m}:{lat:.3f}:{lon:.3f}:'
+             f'{raio:.1f}:{origem_lat:.3f}:{origem_lon:.3f}:{raio_busca:.1f}:'
+             f'{zoom}:{1 if matrizes else 0}:{situacao_codigo or 0}:'
+             f'{uf}:{hash(tuple(faixas))}:{hash(tuple(cnaes))}')
+    payload = cache.get(chave)
+    if payload is None:
+        conn = None
+        try:
+            conn = get_postgres_connection()
+            with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                params = {'fator': fator, **caixa_geografica(lat, lon, raio)}
+                if raio_busca > 0:
+                    params.update({'origem_lat': origem_lat,
+                                   'origem_lon': origem_lon,
+                                   'raio_busca': raio_busca,
+                                   'ob_lat_min': origem_lat - raio_busca / 111.0,
+                                   'ob_lat_max': origem_lat + raio_busca / 111.0,
+                                   'ob_lon_min': origem_lon - raio_busca /
+                                       (111.0 * max(0.2, math.cos(math.radians(origem_lat)))),
+                                   'ob_lon_max': origem_lon + raio_busca /
+                                       (111.0 * max(0.2, math.cos(math.radians(origem_lat))))})
+                conds = []
+                if situacao_codigo is not None:
+                    params['situacao'] = situacao_codigo
+                    conds.append('cd_sit_cadastro = %(situacao)s')
+                if matrizes:
+                    conds.append('cd_matriz_filial = 1')
+                if uf:
+                    params['uf'] = uf
+                    conds.append('uf = %(uf)s')
+                partes = []
+                for i, (a, b) in enumerate(faixas):
+                    params[f'a{i}'] = int(a)
+                    params[f'b{i}'] = int(b)
+                    partes.append(f'cnae_subclasse BETWEEN %(a{i})s AND %(b{i})s')
+                if cnaes:
+                    params['cnaes'] = [int(c) for c in cnaes]
+                    partes.append('cnae_subclasse = ANY(%(cnaes)s)')
+                conds.append('(' + ' OR '.join(partes) + ')')
+                where = ' AND '.join(conds)
+                if raio_busca > 0:
+                    filtro_busca = (
+                        'AND (cel_lat + 0.5) * 0.01 BETWEEN %(ob_lat_min)s AND %(ob_lat_max)s '
+                        'AND (cel_lon + 0.5) * 0.01 BETWEEN %(ob_lon_min)s AND %(ob_lon_max)s')
+                    filtro_busca_hav = (
+                        'AND 6371 * 2 * asin(sqrt(power(sin(radians(((glat * %(fator)s + %(fator)s / 2.0) * 0.01 - %(origem_lat)s) / 2)), 2) '
+                        '+ cos(radians(%(origem_lat)s)) * cos(radians((glat * %(fator)s + %(fator)s / 2.0) * 0.01)) '
+                        '* power(sin(radians(((glon * %(fator)s + %(fator)s / 2.0) * 0.01 - %(origem_lon)s) / 2)), 2))) <= %(raio_busca)s')
+                else:
+                    filtro_busca = ''
+                    filtro_busca_hav = ''
+                cur.execute(f"""
+                    WITH agrupado AS (
+                        SELECT (cel_lat / %(fator)s)::bigint AS glat,
+                               (cel_lon / %(fator)s)::bigint AS glon,
+                               sum(n_estabelecimentos)::bigint AS n
+                          FROM c_mapa_cnae
+                         WHERE {where}
+                           AND (cel_lat + 0.5) * 0.01 BETWEEN %(lat_min)s AND %(lat_max)s
+                           AND (cel_lon + 0.5) * 0.01 BETWEEN %(lon_min)s AND %(lon_max)s
+                           {filtro_busca}
+                         GROUP BY 1, 2
+                    )
+                    SELECT (glat * %(fator)s + %(fator)s / 2.0) * 0.01 AS lat,
+                           (glon * %(fator)s + %(fator)s / 2.0) * 0.01 AS lon,
+                           n
+                      FROM agrupado
+                     WHERE n > 0
+                     {filtro_busca_hav}
+                     ORDER BY glat, glon
+                     LIMIT 2000
+                """, params)
+                linhas = cur.fetchall()
+        except Exception as e:
+            logger.exception('Erro nas celulas filtradas do mapa: %s', e)
+            return JsonResponse({'erro': 'indisponivel'}, status=503)
+        finally:
+            if conn:
+                conn.close()
+        celulas = [[round(float(r['lat']), 5), round(float(r['lon']), 5),
+                    int(r['n'])] for r in linhas]
+        total = sum(c[2] for c in celulas)
+        payload = {'grao': 0.01 * fator, 'celulas': celulas,
+                   'limite': 2000, 'total_empresas': total,
+                   'zoom': zoom, 'raio': raio, 'filtrado': True}
+        try:
+            cache.set(chave, payload, 30 * 24 * 3600)
+        except Exception:
+            pass
+    return JsonResponse(payload)
+
+
 def proximidade_mapa_tile(request, z, x, y):
     """Celulas agregadas de um tile fixo (cache por z/x/y, nao por centro)."""
     from math import atan, sinh, degrees, radians, cos, sin, asin, sqrt
@@ -1782,6 +1970,30 @@ def proximidade_mapa_pontos(request):
                          'modo': mapa_modo})
 
 
+def _pontos_mapa(linhas):
+    """Converte linhas de c_mapa_pontos_cnae no formato do mapa filtrado."""
+    pontos = []
+    for linha in linhas:
+        if linha.get('latitude') is None or linha.get('longitude') is None:
+            continue
+        pontos.append({
+            'lat': round(float(linha['latitude']), 5),
+            'lon': round(float(linha['longitude']), 5),
+            'lat_endereco': None,
+            'lon_endereco': None,
+            'precisao_endereco': None,
+            'km': round(float(linha.get('km') or 0), 2),
+            'cnpj': linha['cnpj_completo'],
+            'nome': (linha.get('nm_fantasia') or linha.get('razao_social')
+                     or linha['cnpj_completo'])[:60],
+            'razao': (linha.get('razao_social') or '')[:60],
+            'endereco': _endereco_curto(linha),
+            'precisao': linha.get('geo_precisao') or 'exato',
+            'url': reverse('core:detalhe', args=[linha['cnpj_completo']]),
+        })
+    return pontos
+
+
 def proximidade_mapa_filtrado(request):
     """
     Pontos de TODOS os resultados filtrados da /proximidade/ (mapa).
@@ -1795,24 +2007,67 @@ def proximidade_mapa_filtrado(request):
     filtros = filtros_proximidade(request)
     if not filtros['filtrado'] or filtros['erro']:
         return JsonResponse({'erro': 'sem-filtro'}, status=400)
-    if not origem_txt:
+    bbox_txt = (request.GET.get('bbox') or '').strip()
+    if not origem_txt and not bbox_txt:
         return JsonResponse({'erro': 'origem'}, status=400)
 
     try:
         limite = int(request.GET.get('limite') or 2000)
     except (TypeError, ValueError):
         limite = 2000
-    from core.proximidade import LIMITE_MAX_FILTRADO
-    limite = max(20, min(limite, LIMITE_MAX_FILTRADO))
+    from core.proximidade import LIMITE_MAPA_FILTRADO
+    limite = max(20, min(limite, LIMITE_MAPA_FILTRADO))
 
     conn = None
     try:
         conn = get_postgres_connection()
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            origem, erro = resolver_origem(cur, origem_txt)
-            if not origem:
-                return JsonResponse({'erro': erro}, status=400)
+            origem = None
+            if origem_txt:
+                origem, erro = resolver_origem(cur, origem_txt)
+                if not origem:
+                    return JsonResponse({'erro': erro}, status=400)
             ordem = _resolver_ordem(cur, request.GET.get('ordem', ''))
+            if bbox_txt:
+                try:
+                    lat_min, lat_max, lon_min, lon_max = [
+                        float(x) for x in bbox_txt.split(',')]
+                except (TypeError, ValueError):
+                    return JsonResponse({'erro': 'bbox'}, status=400)
+                if tem_tabela_total(cur, 'c_mapa_pontos_cnae'):
+                    try:
+                        try:
+                            origem_lat = float(request.GET.get('origem_lat') or 0)
+                            origem_lon = float(request.GET.get('origem_lon') or 0)
+                            raio_busca = float(request.GET.get('raio_busca') or 0)
+                        except (TypeError, ValueError):
+                            origem_lat = origem_lon = raio_busca = 0
+                        linhas = buscar_pontos_mapa_cnae_bbox(
+                            cur, lat_min, lat_max, lon_min, lon_max,
+                            limite=limite,
+                            situacao=SITUACOES[situacao] if situacao else None,
+                            matrizes=somente_matrizes,
+                            faixas_cnae=filtros['faixas'],
+                            cnaes=filtros['cnaes'],
+                            uf=filtros['uf'],
+                            origem_lat=(origem_lat if raio_busca > 0 else None),
+                            origem_lon=(origem_lon if raio_busca > 0 else None),
+                            raio_busca=(raio_busca if raio_busca > 0 else None),
+                        )
+                        total = None
+                    except psycopg2.Error:
+                        logger.exception('Pontos bbox falharam; usando motor antigo')
+                        conn.rollback()
+                        linhas = None
+                    if linhas is not None:
+                        return JsonResponse({
+                            'pontos': _pontos_mapa(linhas),
+                            'total': None,
+                            'exibidas': len(linhas),
+                            'limite': limite,
+                            'raio': raio,
+                            'filtrado': True,
+                        })
             if request.GET.get('raio_endereco') == '1':
                 linhas, _tem_mais, total = buscar_proximos_filtrado_raio_endereco(
                     cur, origem['latitude'], origem['longitude'], raio,
@@ -1827,20 +2082,44 @@ def proximidade_mapa_filtrado(request):
                     capital_min=filtros['capital'],
                 )
             else:
-                linhas, _tem_mais, total = buscar_proximos_filtrado(
-                    cur, origem['latitude'], origem['longitude'], raio,
-                    limite=limite,
-                    situacao=SITUACOES[situacao] if situacao else None,
-                    matrizes=somente_matrizes,
-                    faixas_cnae=filtros['faixas'],
-                    cnaes=filtros['cnaes'],
-                    uf=filtros['uf'],
-                    dt_ini_antes_de=(data_ha_anos(filtros['idade'])
-                                     if filtros['idade'] else None),
-                    capital_min=filtros['capital'],
-                    usar_endereco=True,
-                    ordenar_por_endereco=(ordem == 'endereco'),
-                )
+                linhas = None
+                if tem_tabela_total(cur, 'c_mapa_pontos_cnae'):
+                    try:
+                        linhas, _tem_mais, total = buscar_proximos_pontos_cnae(
+                            cur, origem['latitude'], origem['longitude'], raio,
+                            limite=limite,
+                            situacao=SITUACOES[situacao] if situacao else None,
+                            matrizes=somente_matrizes,
+                            faixas_cnae=filtros['faixas'],
+                            cnaes=filtros['cnaes'],
+                            uf=filtros['uf'],
+                            dt_ini_antes_de=(data_ha_anos(filtros['idade'])
+                                             if filtros['idade'] else None),
+                            capital_min=filtros['capital'],
+                        )
+                    except psycopg2.Error:
+                        logger.exception('Tabela de pontos falhou no mapa; '
+                                         'usando motor antigo')
+                        try:
+                            conn.rollback()
+                        except Exception:
+                            pass
+                        linhas = None
+                if linhas is None:
+                    linhas, _tem_mais, total = buscar_proximos_filtrado(
+                        cur, origem['latitude'], origem['longitude'], raio,
+                        limite=limite,
+                        situacao=SITUACOES[situacao] if situacao else None,
+                        matrizes=somente_matrizes,
+                        faixas_cnae=filtros['faixas'],
+                        cnaes=filtros['cnaes'],
+                        uf=filtros['uf'],
+                        dt_ini_antes_de=(data_ha_anos(filtros['idade'])
+                                         if filtros['idade'] else None),
+                        capital_min=filtros['capital'],
+                        usar_endereco=True,
+                        ordenar_por_endereco=(ordem == 'endereco'),
+                    )
     except ValueError as e:
         return JsonResponse({'erro': str(e)}, status=400)
     except Exception as e:

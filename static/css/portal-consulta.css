@@ -721,8 +721,31 @@
 }
 .prox-mapa__resultado span { line-height: 1; }
 
+/* Bolha de grupo (>1 empresa): verde translucida SEMPRE, para o mapa de
+   ruas continuar legivel por baixo. O numero fica opaco. */
+.prox-mapa__resultado {
+    border-color: #14532D;
+    background: rgba(22, 163, 74, .55);
+    color: #F8FAF5;
+}
+.prox-mapa--translucido .prox-mapa__resultado { opacity: 1; }
+
+/* Uma unica empresa: ponto verde-escuro solido, menor que a bolha de grupo. */
+.prox-mapa__resultado--um {
+    border: 2px solid rgba(255, 255, 255, .95);
+    background: #14532D;
+    box-shadow: 0 2px 7px -1px rgba(20, 83, 45, .8);
+}
+.prox-mapa__resultado--um span {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #14532D;
+}
+.prox-mapa--translucido .prox-mapa__resultado--um { opacity: 1; }
+
 .prox-mapa__pin {
-    color: var(--p-accent);
+    color: #DC2626;
     font-size: 1.7rem;
     line-height: 1;
     text-align: center;

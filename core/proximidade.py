@@ -752,6 +752,9 @@ SQL_PROXIMOS_FILTRADO = """
 # pagina porque o candidato filtrado pode ser grande (atividade comum em
 # capital) - mesmo assim, acima disso o certo e' refinar o filtro.
 LIMITE_MAX_FILTRADO = 5000
+# Teto do mapa filtrado: o ponto ja vem da tabela pre-calculada, entao da'
+# para desenhar ate 30 mil pontos (agrupados no cliente) sem nova consulta.
+LIMITE_MAPA_FILTRADO = 30000
 TIMEOUT_FILTRADO_MS = 25000
 
 # CEPs do bbox passados como array no `= ANY`. Em capital densa 5 km ja da
@@ -1671,6 +1674,306 @@ def buscar_proximos_filtrado(cur, latitude, longitude, raio_km, limite=248,
 
 
 # ---------------------------------------------------------------------------
+
+
+def buscar_proximos_pontos_cnae(cur, latitude, longitude, raio_km,
+                                limite=248, situacao=None, matrizes=False,
+                                faixas_cnae=None, cnaes=None, uf=None,
+                                dt_ini_antes_de=None, capital_min=None,
+                                depois=None):
+    """Busca filtrada exata usando c_mapa_pontos_cnae (um ponto/CNPJ).
+
+    A tabela ja tem CNAE/situacao/matriz/coordenada. O join com
+    c_estabelecimentos so entra quando o filtro pede data/capital; assim a
+    contagem e a pagina nao materializam 25 mil linhas para devolver 248.
+    """
+    faixas = [(int(a), int(b)) for a, b in (faixas_cnae or [])
+              if a is not None and b is not None]
+    lista_cnaes = sorted({int(c) for c in (cnaes or []) if c is not None})
+    if not faixas and not lista_cnaes and capital_min is None and dt_ini_antes_de is None:
+        raise ValueError('sem filtro seletivo')
+    params = {'lat': latitude, 'lon': longitude, 'raio': raio_km,
+              'limite': limite + 1}
+    params.update(caixa_geografica(latitude, longitude, raio_km))
+    filtros = []
+    if situacao is not None:
+        params['situacao'] = situacao
+        filtros.append('p.cd_sit_cadastro = %(situacao)s')
+    if matrizes:
+        filtros.append('p.cd_matriz_filial = 1')
+    if uf:
+        params['uf'] = str(uf).strip().upper()[:2]
+        filtros.append('p.uf = %(uf)s')
+    partes = []
+    for i, (a, b) in enumerate(faixas):
+        params[f'a{i}'] = a
+        params[f'b{i}'] = b
+        partes.append(f'p.cnae_subclasse BETWEEN %(a{i})s AND %(b{i})s')
+    if lista_cnaes:
+        params['cnaes'] = lista_cnaes
+        partes.append('p.cnae_subclasse = ANY(%(cnaes)s)')
+    if partes:
+        filtros.append('(' + ' OR '.join(partes) + ')')
+
+    precisa_estab = dt_ini_antes_de is not None or capital_min is not None
+    join_estab = ''
+    if precisa_estab:
+        join_estab = (
+            ' JOIN c_estabelecimentos e '
+            'ON e.cnpj_basico = substr(p.cnpj_completo, 1, 8) '
+            'AND e.cnpj_ordem = substr(p.cnpj_completo, 9, 4) '
+            'AND e.cnpj_dv = substr(p.cnpj_completo, 13, 2)')
+        if dt_ini_antes_de is not None:
+            params['dt_ini_antes_de'] = dt_ini_antes_de
+            filtros.append('e.dt_ini < %(dt_ini_antes_de)s')
+        if capital_min is not None:
+            params['capital_min'] = float(capital_min)
+            filtros.append(
+                'EXISTS (SELECT 1 FROM c_empresas emp2 '
+                'WHERE emp2.cnpj_basico = p.cnpj_completo::char(14) '
+                'AND emp2.capital_social > %(capital_min)s)')
+    hav = ('6371 * 2 * asin(sqrt(power(sin(radians((p.latitude - %(lat)s) / 2)), 2)'
+           ' + cos(radians(%(lat)s)) * cos(radians(p.latitude))'
+           ' * power(sin(radians((p.longitude - %(lon)s) / 2)), 2)))')
+    where = ' AND '.join(filtros)
+    cursor_sql = ''
+    if depois:
+        try:
+            depois_km, depois_cnpj = depois
+            depois_cnpj = str(depois_cnpj)
+            if len(depois_cnpj) != 14:
+                raise ValueError
+            params.update({'depois_km': float(depois_km),
+                           'depois_cnpj': depois_cnpj})
+            cursor_sql = (' AND ({hav}, p.cnpj_completo) > '
+                          '(%(depois_km)s, %(depois_cnpj)s)').format(hav=hav)
+        except (TypeError, ValueError):
+            depois = None
+    base = f"""
+        WITH pontos AS MATERIALIZED (
+            SELECT p.cnpj_completo, p.latitude, p.longitude, {hav} AS km
+              FROM c_mapa_pontos_cnae p {join_estab}
+             WHERE {where}
+               AND p.latitude BETWEEN %(lat_min)s AND %(lat_max)s
+               AND p.longitude BETWEEN %(lon_min)s AND %(lon_max)s
+               AND {hav} <= %(raio)s
+               {cursor_sql}
+             ORDER BY km, p.cnpj_completo
+             LIMIT %(limite)s
+        )
+    """
+    # O count precisa de todos os pontos, nao do LIMIT/cursor da pagina.
+    params_count = {k: v for k, v in params.items()
+                    if k not in ('depois_km', 'depois_cnpj')}
+    params_count['limite'] = 10 ** 9
+    base_count = base.replace(cursor_sql, '') if cursor_sql else base
+    cur.execute(base_count + 'SELECT count(*) AS total FROM pontos', params_count)
+    total = int(cur.fetchone()['total'] or 0)
+    cur.execute(base + f"""
+        SELECT e.cnpj_basico || e.cnpj_ordem || e.cnpj_dv AS cnpj_completo,
+               e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv,
+               e.cd_matriz_filial, e.nm_fantasia, e.logradouro, e.numero,
+               e.bairro, e.uf,
+               COALESCE(mg.nome, '') AS municipio_nome,
+               e.ddd_1 || e.tel_1 AS telefone_1, e.email,
+               e.cnae_principal, cn.nm_cnae AS atividade_principal,
+               e.cd_sit_cadastro,
+               CASE e.cd_sit_cadastro
+                   WHEN 1 THEN 'NULA' WHEN 2 THEN 'ATIVA'
+                   WHEN 3 THEN 'SUSPENSA' WHEN 4 THEN 'INAPTA'
+                   WHEN 8 THEN 'BAIXADA' END AS situacao_descricao,
+               e.dt_ini, p.latitude, p.longitude, p.km,
+               'exato'::text AS geo_precisao,
+               NULL::text AS latitude_endereco,
+               NULL::text AS longitude_endereco,
+               NULL::text AS precisao_endereco
+          FROM pontos p
+          JOIN c_estabelecimentos e
+            ON e.cnpj_basico = substr(p.cnpj_completo, 1, 8)
+           AND e.cnpj_ordem = substr(p.cnpj_completo, 9, 4)
+           AND e.cnpj_dv = substr(p.cnpj_completo, 13, 2)
+          JOIN c_empresas emp ON emp.cnpj_basico = e.cnpj_basico
+          LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
+          LEFT JOIN c_cnaes cn ON cn.cnae = e.cnae_principal
+         ORDER BY p.km, p.cnpj_completo
+         LIMIT %(limite)s
+    """, params)
+    linhas = list(cur.fetchall())
+    tem_mais = total > limite
+    linhas = linhas[:limite]
+    if linhas:
+        basicos = sorted({linha['cnpj_basico'] for linha in linhas})
+        cur.execute('SELECT cnpj_basico, razao_social FROM c_empresas '
+                    'WHERE cnpj_basico = ANY(%s)', [basicos])
+        razoes = {r['cnpj_basico']: r['razao_social'] for r in cur.fetchall()}
+        for linha in linhas:
+            linha['razao_social'] = razoes.get(linha['cnpj_basico'])
+            linha['maps_url'] = montar_maps_url(linha)
+    return linhas, tem_mais, total
+
+
+
+
+def buscar_proximos_pontos_sem_cnae(cur, latitude, longitude, raio_km,
+                                    limite=20, situacao=None, matrizes=False):
+    """Nearest sem filtro de CNAE usando a tabela de pontos.
+
+    A CTE `pontos` acha so os N mais proximos (indice por UF/lat/lon), e o
+    join com nomes/enderecos acontece depois, em 20 linhas. Nos raios grandes
+    (100 km) a consulta antiga estourava o timeout.
+    """
+    params = {'lat': latitude, 'lon': longitude, 'raio': raio_km,
+              'limite': limite + 1,
+              **caixa_geografica(latitude, longitude, raio_km)}
+    filtros = []
+    if situacao is not None:
+        params['situacao'] = situacao
+        filtros.append('p.cd_sit_cadastro = %(situacao)s')
+    if matrizes:
+        filtros.append('p.cd_matriz_filial = 1')
+    hav = ('6371 * 2 * asin(sqrt(power(sin(radians((p.latitude - %(lat)s) / 2)), 2)'
+           ' + cos(radians(%(lat)s)) * cos(radians(p.latitude))'
+           ' * power(sin(radians((p.longitude - %(lon)s) / 2)), 2)))')
+    where = ' AND '.join(filtros + [f'{hav} <= %(raio)s'])
+    cur.execute(f"""
+        WITH pontos AS MATERIALIZED (
+            SELECT p.cnpj_completo, p.latitude, p.longitude, {hav} AS km
+              FROM c_mapa_pontos_cnae p
+             WHERE {where}
+               AND p.latitude BETWEEN %(lat_min)s AND %(lat_max)s
+               AND p.longitude BETWEEN %(lon_min)s AND %(lon_max)s
+             ORDER BY km
+             LIMIT %(limite)s
+        )
+        SELECT e.cnpj_basico || e.cnpj_ordem || e.cnpj_dv AS cnpj_completo,
+               e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv,
+               e.cd_matriz_filial, e.nm_fantasia, e.logradouro, e.numero,
+               e.bairro, e.uf,
+               COALESCE(mg.nome, '') AS municipio_nome,
+               e.ddd_1 || e.tel_1 AS telefone_1, e.email,
+               e.cnae_principal, cn.nm_cnae AS atividade_principal,
+               e.cd_sit_cadastro,
+               CASE e.cd_sit_cadastro
+                   WHEN 1 THEN 'NULA' WHEN 2 THEN 'ATIVA'
+                   WHEN 3 THEN 'SUSPENSA' WHEN 4 THEN 'INAPTA'
+                   WHEN 8 THEN 'BAIXADA' END AS situacao_descricao,
+               e.dt_ini, p.latitude, p.longitude, p.km,
+               'exato'::text AS geo_precisao,
+               NULL::text AS latitude_endereco,
+               NULL::text AS longitude_endereco,
+               NULL::text AS precisao_endereco
+          FROM pontos p
+          JOIN c_estabelecimentos e
+            ON e.cnpj_basico = substr(p.cnpj_completo, 1, 8)
+           AND e.cnpj_ordem = substr(p.cnpj_completo, 9, 4)
+           AND e.cnpj_dv = substr(p.cnpj_completo, 13, 2)
+          JOIN c_empresas emp ON emp.cnpj_basico = e.cnpj_basico
+          LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
+          LEFT JOIN c_cnaes cn ON cn.cnae = e.cnae_principal
+         ORDER BY p.km, p.cnpj_completo
+    """, params)
+    linhas = list(cur.fetchall())
+    tem_mais = len(linhas) > limite
+    linhas = linhas[:limite]
+    if linhas:
+        basicos = sorted({l['cnpj_basico'] for l in linhas})
+        cur.execute('SELECT cnpj_basico, razao_social FROM c_empresas '
+                    'WHERE cnpj_basico = ANY(%s)', [basicos])
+        razoes = {r['cnpj_basico']: r['razao_social'] for r in cur.fetchall()}
+        for linha in linhas:
+            linha['razao_social'] = razoes.get(linha['cnpj_basico'])
+            linha['maps_url'] = montar_maps_url(linha)
+    return linhas, tem_mais, None
+
+
+def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
+                                 limite=1500, situacao=None, matrizes=False,
+                                 faixas_cnae=None, cnaes=None, uf=None,
+                                 origem_lat=None, origem_lon=None,
+                                 raio_busca=None):
+    """Pontos filtrados da tabela exata dentro da caixa visivel do mapa.
+
+    Usado no zoom de rua. Sem ORDER BY por distancia: pega a caixa inteira e
+    amostra por hash do CNPJ, para nao concentrar tudo no centro da tela.
+    """
+    faixas = [(int(a), int(b)) for a, b in (faixas_cnae or [])]
+    lista_cnaes = sorted({int(c) for c in (cnaes or []) if c is not None})
+    if not faixas and not lista_cnaes:
+        raise ValueError('sem filtro seletivo')
+    params = {'lat_min': lat_min, 'lat_max': lat_max,
+              'lon_min': lon_min, 'lon_max': lon_max,
+              'limite': max(1, min(int(limite), 3000))}
+    filtros = []
+    if situacao is not None:
+        params['situacao'] = situacao
+        filtros.append('p.cd_sit_cadastro = %(situacao)s')
+    if matrizes:
+        filtros.append('p.cd_matriz_filial = 1')
+    if uf:
+        params['uf'] = str(uf).strip().upper()[:2]
+        filtros.append('p.uf = %(uf)s')
+    partes = []
+    for i, (a, b) in enumerate(faixas):
+        params[f'a{i}'] = a
+        params[f'b{i}'] = b
+        partes.append(f'p.cnae_subclasse BETWEEN %(a{i})s AND %(b{i})s')
+    if lista_cnaes:
+        params['cnaes'] = lista_cnaes
+        partes.append('p.cnae_subclasse = ANY(%(cnaes)s)')
+    filtros.append('(' + ' OR '.join(partes) + ')')
+    if (origem_lat is not None and origem_lon is not None
+            and raio_busca is not None):
+        params.update({'origem_lat': float(origem_lat),
+                       'origem_lon': float(origem_lon),
+                       'raio_busca': float(raio_busca)})
+        filtros.append(
+            '6371 * 2 * asin(sqrt(power(sin(radians((p.latitude - %(origem_lat)s) / 2)), 2)'
+            ' + cos(radians(%(origem_lat)s)) * cos(radians(p.latitude))'
+            ' * power(sin(radians((p.longitude - %(origem_lon)s) / 2)), 2))) <= %(raio_busca)s')
+    where = ' AND '.join(filtros)
+    cur.execute(f"""
+        SELECT e.cnpj_basico || e.cnpj_ordem || e.cnpj_dv AS cnpj_completo,
+               e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv,
+               e.cd_matriz_filial, e.nm_fantasia, e.logradouro, e.numero,
+               e.bairro, e.uf,
+               COALESCE(mg.nome, '') AS municipio_nome,
+               e.ddd_1 || e.tel_1 AS telefone_1, e.email,
+               e.cnae_principal, cn.nm_cnae AS atividade_principal,
+               e.cd_sit_cadastro,
+               CASE e.cd_sit_cadastro
+                   WHEN 1 THEN 'NULA' WHEN 2 THEN 'ATIVA'
+                   WHEN 3 THEN 'SUSPENSA' WHEN 4 THEN 'INAPTA'
+                   WHEN 8 THEN 'BAIXADA' END AS situacao_descricao,
+               e.dt_ini, p.latitude, p.longitude, 0.0::float8 AS km,
+               'exato'::text AS geo_precisao,
+               NULL::text AS latitude_endereco,
+               NULL::text AS longitude_endereco,
+               NULL::text AS precisao_endereco
+          FROM c_mapa_pontos_cnae p
+          JOIN c_estabelecimentos e
+            ON e.cnpj_basico = substr(p.cnpj_completo, 1, 8)
+           AND e.cnpj_ordem = substr(p.cnpj_completo, 9, 4)
+           AND e.cnpj_dv = substr(p.cnpj_completo, 13, 2)
+          JOIN c_empresas emp ON emp.cnpj_basico = e.cnpj_basico
+          LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
+          LEFT JOIN c_cnaes cn ON cn.cnae = e.cnae_principal
+         WHERE {where}
+           AND p.latitude BETWEEN %(lat_min)s AND %(lat_max)s
+           AND p.longitude BETWEEN %(lon_min)s AND %(lon_max)s
+         ORDER BY md5(p.cnpj_completo)
+         LIMIT %(limite)s
+    """, params)
+    linhas = list(cur.fetchall())
+    if linhas:
+        basicos = sorted({l['cnpj_basico'] for l in linhas})
+        cur.execute('SELECT cnpj_basico, razao_social FROM c_empresas '
+                    'WHERE cnpj_basico = ANY(%s)', [basicos])
+        razoes = {r['cnpj_basico']: r['razao_social'] for r in cur.fetchall()}
+        for linha in linhas:
+            linha['razao_social'] = razoes.get(linha['cnpj_basico'])
+            linha['maps_url'] = montar_maps_url(linha)
+    return linhas
+
 
 def buscar_pontos_mapa_amostra(cur, latitude, longitude, raio_km,
                                  somente_matrizes=True, situacao=None,

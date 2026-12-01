@@ -37,6 +37,11 @@ urlpatterns = [
     path('proximidade/mapa/tiles/<int:z>/<int:x>/<int:y>/',
          views.proximidade_mapa_tile, name='proximidade_mapa_tile'),
 
+    # Celulas agregadas por CNAE para o mapa filtrado (zoom afastado)
+    path('proximidade/mapa/celulas-filtrado/',
+         views.proximidade_mapa_celulas_filtrado,
+         name='proximidade_mapa_celulas_filtrado'),
+
     # Pontos individuais (zoom de quadra: troca a area pelos pontos)
     path('proximidade/mapa/pontos/', views.proximidade_mapa_pontos,
          name='proximidade_mapa_pontos'),

@@ -196,6 +196,10 @@ def resolver_categorias(texto):
     normalizado = _normalizar(texto)
     if not normalizado:
         return []
+    # Termo curto exato: o usuario digita so "clinica"/"clinicas". Nao vira
+    # alias solto porque casaria "clinicas de estetica" (categoria errada).
+    if normalizado in ('clinica', 'clinicas'):
+        return ['clinicas_medicas_odontologicas']
     achados = []
     for alias, slug in _ALIASES:
         if not _termo_presente(normalizado, alias):

@@ -41,6 +41,7 @@ from core.proximidade import (
     buscar_proximos,
     buscar_proximos_endereco,
     buscar_proximos_filtrado,
+    buscar_proximos_pontos_cnae,
     resolver_origem,
     tem_tabela_total,
 )
@@ -438,21 +439,53 @@ def consultar_proximidade(plano, contexto_geo=None, conectar=None,
             or capital or dt_ini_antes_de
         )
         if usa_filtro:
-            linhas, tem_mais, total = buscar_proximos_filtrado(
-                cur,
-                origem['latitude'],
-                origem['longitude'],
-                raio_km,
-                limite=limite,
-                situacao=situacao,
-                matrizes=False,
-                faixas_cnae=filtro_cnae['faixas'],
-                cnaes=filtro_cnae['cnaes'],
-                uf=uf,
-                dt_ini_antes_de=dt_ini_antes_de,
-                capital_min=capital,
-                usar_endereco=usar_endereco,
-            )
+            # Tabela de pontos pre-calculada: contagem/lista exatas sem a
+            # varredura pesada de c_estabelecimentos. Fallback para o motor
+            # antigo se a tabela ainda nao existir (ex.: ambiente novo).
+            linhas = tem_mais = total = None
+            try:
+                try:
+                    tem_pontos = tem_tabela_total(cur, 'c_mapa_pontos_cnae')
+                except Exception:
+                    tem_pontos = False
+                if tem_pontos:
+                    linhas, tem_mais, total = buscar_proximos_pontos_cnae(
+                        cur,
+                        origem['latitude'],
+                        origem['longitude'],
+                        raio_km,
+                        limite=limite,
+                        situacao=situacao,
+                        matrizes=False,
+                        faixas_cnae=filtro_cnae['faixas'],
+                        cnaes=filtro_cnae['cnaes'],
+                        uf=uf,
+                        dt_ini_antes_de=dt_ini_antes_de,
+                        capital_min=capital,
+                    )
+            except Exception:
+                logger.exception('Tabela de pontos falhou; usando motor antigo')
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+                linhas = None
+            if linhas is None:
+                linhas, tem_mais, total = buscar_proximos_filtrado(
+                    cur,
+                    origem['latitude'],
+                    origem['longitude'],
+                    raio_km,
+                    limite=limite,
+                    situacao=situacao,
+                    matrizes=False,
+                    faixas_cnae=filtro_cnae['faixas'],
+                    cnaes=filtro_cnae['cnaes'],
+                    uf=uf,
+                    dt_ini_antes_de=dt_ini_antes_de,
+                    capital_min=capital,
+                    usar_endereco=usar_endereco,
+                )
         else:
             # Sem filtro seletivo: motor da pagina (total vem da tabela
             # agregada por CEP; so nao existe com filtros de CNAE/data).
