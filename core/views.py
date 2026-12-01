@@ -1989,8 +1989,8 @@ def proximidade_mapa_pontos(request):
                      or linha['cnpj_completo'])[:60],
             'cnpj': linha['cnpj_completo'],
             'url': reverse('core:detalhe', args=[linha['cnpj_completo']]),
-            'precisao': (linha.get('geo_precisao')
-                         if mapa_modo == 'endereco' else 'cep'),
+            'precisao': ((linha.get('geo_precisao') or 'exato')
+                         if mapa_modo in ('endereco', 'tabela') else 'cep'),
             'cep_generico': False,
             'endereco': _endereco_curto(linha),
         })
