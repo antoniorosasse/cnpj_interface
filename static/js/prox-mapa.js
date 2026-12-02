@@ -1417,22 +1417,32 @@
                       ' data-grupo="' + indiceGrupo + '">Ver as ' + fmt(n) + ' empresas</button>' +
                       '<ul class="prox-mapa__popup-lista">' + itens + '</ul>';
 
-                // Grupo (>1) = verde translucido; uma empresa = ponto escuro
-                // solido (quase preto) para nao se confundir com as bolhas.
+                // Grupo (>1) = verde translucido; uma empresa exacta =
+                // ponto escuro solido; uma empresa so com referencia de rua =
+                // anel escuro (nao finge precisao de numero).
+                var temRua = grupo.itens.some(function (item) {
+                    return item.precisao === 'rua';
+                });
                 var estiloPonto;
-                if (!temExato) {
+                if (!temExato && !temRua) {
                     estiloPonto = { color: '#64748b', weight: 1.2,
                                     fillColor: '#94a3b8', fillOpacity: 0.6 };
-                } else if (n === 1) {
+                } else if (n === 1 && temExato) {
                     estiloPonto = { color: '#F8FAF5', weight: 2,
                                     fillColor: '#052E16', fillOpacity: 1 };
-                } else {
+                } else if (n === 1 && temRua) {
+                    estiloPonto = { color: '#052E16', weight: 2,
+                                    fillColor: '#F8FAF5', fillOpacity: 0.9 };
+                } else if (temExato) {
                     estiloPonto = { color: '#14532D', weight: 1,
                                     fillColor: '#16A34A', fillOpacity: 0.42 };
+                } else {
+                    estiloPonto = { color: '#92400E', weight: 1,
+                                    fillColor: '#F59E0B', fillOpacity: 0.38 };
                 }
                 // Em celular/tablet o ponto individual precisa de alvo maior
                 // para o toque; no desktop mantem o ponto discreto.
-                estiloPonto.radius = n === 1 ? (TOQUE ? 9 : 5) : raio;
+                estiloPonto.radius = n === 1 ? (TOQUE ? 9 : 6) : raio;
                 var marca = L.circleMarker([grupo.lat, grupo.lon], estiloPonto);
                 marca.bindTooltip(n > 1 ? fmt(n) + ' empresas'
                     : esc(grupo.itens[0].nome), { direction: 'top' });

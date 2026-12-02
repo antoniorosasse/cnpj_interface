@@ -1962,7 +1962,7 @@ def proximidade_mapa_pontos(request):
                 # No zoom de rua usa somente endereco com numero (precisao
                 # exata). O centro de rua as vezes cai na agua (CNEFE).
                 linhas = [linha for linha in linhas
-                          if (linha.get('geo_precisao') or '') == 'exato'
+                          if (linha.get('geo_precisao') or '') in ('exato', 'rua')
                           and coordenada_em_terra(linha.get('latitude'),
                                                   linha.get('longitude'))]
                 mapa_modo = 'endereco'
