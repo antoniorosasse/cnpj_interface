@@ -1558,8 +1558,10 @@ def proximidade_busca_empresa(request):
                 cur.execute("""
                     SELECT e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv,
                            e.nm_fantasia, emp.razao_social,
-                           COALESCE(g.latitude, c.latitude) AS latitude,
-                           COALESCE(g.longitude, c.longitude) AS longitude,
+                           g.latitude AS latitude_endereco,
+                           g.longitude AS longitude_endereco,
+                           c.latitude AS latitude_cep,
+                           c.longitude AS longitude_cep,
                            CASE WHEN g.latitude IS NOT NULL THEN g.precisao
                                 ELSE 'cep' END AS precisao
                       FROM c_estabelecimentos e
@@ -1573,16 +1575,29 @@ def proximidade_busca_empresa(request):
                        AND e.cnpj_basico = ANY(%s)
                 """, [bases])
                 for r in cur.fetchall():
-                    if r['latitude'] is None or r['longitude'] is None:
+                    lat = r['latitude_endereco']
+                    lon = r['longitude_endereco']
+                    precisao = r['precisao'] or 'cep'
+                    if lat is not None and not coordenada_em_terra(lat, lon):
+                        # CNEFE casou o endereco no mar: usa o CEP.
+                        lat, lon = r['latitude_cep'], r['longitude_cep']
+                        precisao = 'cep'
+                    if lat is None or lon is None:
+                        lat, lon = r['latitude_cep'], r['longitude_cep']
+                        precisao = 'cep'
+                    if lat is None or lon is None:
+                        continue
+                    if not coordenada_em_terra(lat, lon):
+                        # Nem endereco nem CEP em terra: nao inventa pino.
                         continue
                     cnpj = r['cnpj_basico'] + r['cnpj_ordem'] + r['cnpj_dv']
                     item = {
                         'cnpj': cnpj,
                         'nome': r['nm_fantasia'] or r['razao_social'] or cnpj,
                         'razao': r['razao_social'] or '',
-                        'lat': round(float(r['latitude']), 6),
-                        'lon': round(float(r['longitude']), 6),
-                        'precisao': r['precisao'] or 'cep',
+                        'lat': round(float(lat), 6),
+                        'lon': round(float(lon), 6),
+                        'precisao': precisao,
                     }
                     if lat_origem is not None:
                         item['distancia_km'] = round(distancia_km(
