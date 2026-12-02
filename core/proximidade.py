@@ -55,9 +55,11 @@ codigo ate 2026-11) quebra a paginacao quando varias linhas empatam no mesmo km
 empresas: para cima o cursor pula o resto do grupo (perde linhas), para baixo
 ele fica antes do grupo e a mesma pagina se repete para sempre.
 """
+import json
 import math
 import re
 import time
+from functools import lru_cache
 import unicodedata
 
 from core.maps import montar_maps_url
@@ -515,6 +517,59 @@ def resolver_origem(cur, texto):
         return None, erro_endereco or erro_cidade
 
     return _origem_cidade(cur, texto)
+
+
+@lru_cache(maxsize=1)
+def _poligonos_terra_brasil():
+    """Poligonos de terra do Brasil (BC250 lml_pais_a, simplificado)."""
+    from pathlib import Path
+    from django.conf import settings
+    caminho = Path(settings.BASE_DIR) / 'static' / 'mapa' / 'land_br.geojson'
+    if not caminho.exists():
+        return ()
+    try:
+        dados = json.loads(caminho.read_text())
+    except (OSError, ValueError):
+        return ()
+    poligonos = []
+    for feicao in dados.get('features') or []:
+        geom = feicao.get('geometry') or {}
+        partes = ([geom.get('coordinates')] if geom.get('type') == 'Polygon'
+                  else geom.get('coordinates') or [])
+        for parte in partes:
+            if not parte:
+                continue
+            anel = parte[0]
+            if len(anel) < 4:
+                continue
+            lons = [p[0] for p in anel]
+            lats = [p[1] for p in anel]
+            poligonos.append((min(lons), min(lats), max(lons), max(lats), anel))
+    return tuple(poligonos)
+
+
+def coordenada_em_terra(lat, lon):
+    """True quando (lat,lon) esta em terra firme (mascara BC250 do Brasil)."""
+    try:
+        lat = float(lat)
+        lon = float(lon)
+    except (TypeError, ValueError):
+        return True
+    for min_lon, min_lat, max_lon, max_lat, anel in _poligonos_terra_brasil():
+        if lon < min_lon or lon > max_lon or lat < min_lat or lat > max_lat:
+            continue
+        dentro = False
+        j = len(anel) - 1
+        for i in range(len(anel)):
+            xi, yi = anel[i]
+            xj, yj = anel[j]
+            if ((yi > lat) != (yj > lat)) and (
+                    lon < (xj - xi) * (lat - yi) / ((yj - yi) or 1e-15) + xi):
+                dentro = not dentro
+            j = i
+        if dentro:
+            return True
+    return False
 
 
 def caixa_geografica(latitude, longitude, raio_km):
@@ -1993,6 +2048,14 @@ def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
                     'WHERE cnpj_basico = ANY(%s)', [basicos])
         razoes = {r['cnpj_basico']: r['razao_social'] for r in cur.fetchall()}
         for linha in linhas:
+            if (linha.get('latitude_endereco') is not None
+                    and not coordenada_em_terra(linha['latitude_endereco'],
+                                                linha['longitude_endereco'])):
+                # CNEFE casou o endereco no mar: volta para a coordenada
+                # oficial do CEP (que normalmente esta em terra).
+                linha['latitude_endereco'] = None
+                linha['longitude_endereco'] = None
+                linha['precisao_endereco'] = None
             linha['razao_social'] = razoes.get(linha['cnpj_basico'])
             linha['maps_url'] = montar_maps_url(linha)
     return linhas

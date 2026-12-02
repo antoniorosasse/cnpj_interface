@@ -45,6 +45,7 @@ from core.proximidade import (
     buscar_pontos_mapa_amostra_cep,
     buscar_proximos_pontos_cnae,
     buscar_proximos_pontos_sem_cnae,
+    coordenada_em_terra,
     buscar_pontos_mapa_cnae_bbox,
     buscar_celulas_mapa,
     cursor_do_token,
@@ -1915,7 +1916,7 @@ def proximidade_mapa_pontos(request):
     limite = max(20, min(limite, 500))
     from django.utils import timezone
     versao = timezone.now().strftime('%Y-%m')
-    chave_cache = (f'mapa-pontos:v5:{versao}:{origem_txt}:{raio}:'
+    chave_cache = (f'mapa-pontos:v6:{versao}:{origem_txt}:{raio}:'
                    f'{1 if somente_matrizes else 0}:{situacao}:{limite}')
     try:
         payload_cache = cache.get(chave_cache)
@@ -1946,7 +1947,9 @@ def proximidade_mapa_pontos(request):
                 # No zoom de rua usa somente endereco com numero (precisao
                 # exata). O centro de rua as vezes cai na agua (CNEFE).
                 linhas = [linha for linha in linhas
-                          if (linha.get('geo_precisao') or '') == 'exato']
+                          if (linha.get('geo_precisao') or '') == 'exato'
+                          and coordenada_em_terra(linha.get('latitude'),
+                                                  linha.get('longitude'))]
                 mapa_modo = 'endereco'
                 if not linhas:
                     # Sem endereco exato nessa vista, usa os pontos da
