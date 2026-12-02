@@ -5,7 +5,7 @@
 {% block extra_css %}
 {% if mapa_dados %}<link rel="stylesheet" href="{% static 'vendor/leaflet/leaflet.css' %}">{% endif %}
 {% if mapa_dados %}<link rel="stylesheet" href="{% static 'vendor/maplibre/maplibre-gl.css' %}">{% endif %}
-<link rel="stylesheet" href="{% static 'css/portal-consulta.css' %}?v=20261201t">
+<link rel="stylesheet" href="{% static 'css/portal-consulta.css' %}?v=20261202a">
 {% endblock %}
 
 {% block content %}
@@ -275,6 +275,11 @@
                     <input type="search" id="prox-mapa-busca-empresa" class="form-control form-control-sm"
                            placeholder="Buscar empresa no mapa (nome ou CNPJ)" autocomplete="off">
                 </div>
+                <button type="button" id="prox-mapa-busca-limpar"
+                        class="btn btn-sm btn-outline-secondary" hidden
+                        aria-label="Limpar busca do mapa" title="Limpar busca">
+                    <i class="bi bi-x-lg" aria-hidden="true"></i>
+                </button>
                 <button type="button" id="prox-mapa-busca-btn" class="btn btn-sm btn-outline-primary">
                     <i class="bi bi-crosshair" aria-hidden="true"></i> Localizar
                 </button>
@@ -559,7 +564,7 @@
 <script src="{% static 'vendor/leaflet/leaflet.js' %}" defer></script>
 <script src="{% static 'vendor/maplibre/maplibre-gl.js' %}" defer></script>
 <script src="{% static 'vendor/maplibre/leaflet-maplibre-gl.js' %}" defer></script>
-<script src="{% static 'js/prox-mapa.js' %}?v=20261201t" defer></script>
+<script src="{% static 'js/prox-mapa.js' %}?v=20261202a" defer></script>
 
 {% endif %}
 

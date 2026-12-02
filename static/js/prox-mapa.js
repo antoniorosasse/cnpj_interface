@@ -367,7 +367,7 @@
             .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     }
 
-    function destacarEmpresa(lat, lon, nome, cnpjEmpresa) {
+    function destacarEmpresa(lat, lon, nome, cnpjEmpresa, precisao) {
         lat = Number(lat); lon = Number(lon);
         if (!isFinite(lat) || !isFinite(lon)) return;
         camadaDestaque.clearLayers();
@@ -375,7 +375,10 @@
             radius: 12, color: '#B91C1C', weight: 3,
             fillColor: '#F97316', fillOpacity: 0.95
         });
-        var rotulo = nome || cnpj(cnpjEmpresa) || 'Empresa localizada';
+        var rotulo = (nome || cnpj(cnpjEmpresa) || 'Empresa localizada');
+        if (precisao && precisao !== 'exato') {
+            rotulo += ' · localização aproximada';
+        }
         marca.bindTooltip(rotulo, {
             permanent: true, direction: 'top', offset: [0, -12],
             className: 'prox-mapa__destaque-label'
@@ -387,7 +390,28 @@
 
     var sugestoesEl = document.getElementById('prox-mapa-sugestoes');
     var campoBuscaMapa = document.getElementById('prox-mapa-busca-empresa');
+    var botaoLimparBusca = document.getElementById('prox-mapa-busca-limpar');
     var ultimaBuscaNome = '';
+
+    function atualizarLimparBusca() {
+        if (botaoLimparBusca && campoBuscaMapa) {
+            botaoLimparBusca.hidden = !campoBuscaMapa.value;
+        }
+    }
+    if (campoBuscaMapa) {
+        campoBuscaMapa.addEventListener('input', atualizarLimparBusca);
+    }
+    if (botaoLimparBusca) {
+        botaoLimparBusca.addEventListener('click', function () {
+            if (campoBuscaMapa) campoBuscaMapa.value = '';
+            camadaDestaque.clearLayers();
+            ultimaBuscaNome = '';
+            esconderSugestoes();
+            avisoBusca('Busca limpa.', false);
+            atualizarLimparBusca();
+            if (campoBuscaMapa) campoBuscaMapa.focus();
+        });
+    }
 
     function esconderSugestoes() {
         if (sugestoesEl) {
@@ -495,14 +519,6 @@
         // Cada clique em Localizar recomeca: apaga destaque e sugestoes antigas.
         camadaDestaque.clearLayers();
         esconderSugestoes();
-        if (ultimaBuscaNome
-                && normalizarBusca(campo.value) === normalizarBusca(ultimaBuscaNome)) {
-            campo.value = '';
-            ultimaBuscaNome = '';
-            campo.focus();
-            avisoBusca('Digite o nome ou o CNPJ da próxima empresa.', false);
-            return;
-        }
         if (!termo) {
             avisoBusca('Digite o nome ou o CNPJ de uma empresa.', false);
             campo.focus();
@@ -532,12 +548,19 @@
             if (!isFinite(k)) {
                 k = distanciaKm(origem[0], origem[1], Number(coord.lat), Number(coord.lon));
             }
-            destacarEmpresa(coord.lat, coord.lon, nome, resultado.cnpj);
+            var precisao = resultado.precisao || 'cep';
+            destacarEmpresa(coord.lat, coord.lon, nome, resultado.cnpj, precisao);
             campo.value = nome;
             ultimaBuscaNome = nome;
             campo.focus();
             campo.select();
-            avisoBusca('Empresa localizada: ' + nome + ' · ' + km(k), false);
+            var msg = 'Empresa localizada: ' + nome + ' · ' + km(k);
+            if (precisao !== 'exato') {
+                msg += ' · localização aproximada (' +
+                    (precisao === 'rua' ? 'referência da rua' : 'centro do CEP') + ')';
+            }
+            avisoBusca(msg, false);
+            atualizarLimparBusca();
         }
 
         if (alvo) { concluir(alvo); return; }
