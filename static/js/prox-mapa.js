@@ -1164,7 +1164,7 @@
             esconderCarregando();
             celulasPedidas = false;
             if (tokenAtual !== tokenCelulas) return;
-            if (mapa.getZoom() >= ZOOM_PONTOS) return;
+            if (!alta && mapa.getZoom() >= ZOOM_PONTOS) return;
             if (payload && payload.erro) {
                 aviso(payload.erro === 'filtro-complexo'
                     ? 'Este filtro usa idade/capital; use “Mostrar todas” para o mapa detalhado.'
