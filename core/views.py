@@ -945,9 +945,36 @@ def filtros_proximidade(request):
     }
 
 
+_TIPOS_LOGRADOURO = (
+    'RUA', 'AVENIDA', 'AV ', 'ALAMEDA', 'TRAVESSA', 'TV ', 'ESTRADA',
+    'RODOVIA', 'PRACA', 'LARGO', 'SERVIDAO', 'VIA ', 'VIELA', 'BECO',
+    'CAMINHO', 'PASSAGEM', 'MARGINAL', 'ACESSO',
+)
+
+
+def _logradouro_com_tipo(linha):
+    """Completa o tipo que a RFB as vezes omite, usando o logradouro do CEP."""
+    logradouro = (linha.get('logradouro') or '').strip()
+    cep_log = (linha.get('cep_logradouro') or '').strip()
+    if not logradouro or not cep_log or linha.get('cep_generico'):
+        return logradouro
+    import unicodedata
+
+    def norm(txt):
+        txt = unicodedata.normalize('NFKD', txt).encode('ascii', 'ignore').decode()
+        return ' '.join(''.join(c if c.isalnum() else ' ' for c in txt).upper().split())
+
+    nome = norm(logradouro)
+    cep_nome = norm(cep_log)
+    if (not any(logradouro.upper().startswith(t) for t in _TIPOS_LOGRADOURO)
+            and cep_nome.endswith(nome)):
+        return cep_log
+    return logradouro
+
+
 def _endereco_curto(linha):
     """Endereco de uma linha da proximidade, curto, para o balao do mapa."""
-    endereco = (linha.get('logradouro') or '').strip()
+    endereco = _logradouro_com_tipo(linha)
     numero = (linha.get('numero') or '').strip()
     bairro = (linha.get('bairro') or '').strip()
     if endereco and numero:
@@ -1944,7 +1971,7 @@ def proximidade_mapa_grupo(request):
     somente_matrizes = request.GET.get('matrizes') == '1'
     situacao = (request.GET.get('situacao') or '').strip().upper()
     situacao_codigo = SITUACOES.get(situacao) if situacao else None
-    chave = (f'mapa-grupo:{grid}:{glat}:{glon}:'
+    chave = (f'mapa-grupo:v2:{grid}:{glat}:{glon}:'
              f'{1 if somente_matrizes else 0}:{situacao_codigo or 0}')
     payload = cache.get(chave)
     if payload is not None:

@@ -2182,6 +2182,8 @@ def buscar_detalhes_grupo_endereco(cur, grid, glat, glon,
                g.precisao AS geo_precisao,
                e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv,
                e.nm_fantasia, e.logradouro, e.numero, e.bairro, e.uf,
+               cc.logradouro AS cep_logradouro,
+               COALESCE(cc.generico, false) AS cep_generico,
                COALESCE(mg.nome, '') AS municipio_nome,
                e.ddd_1 || e.tel_1 AS telefone_1, e.email,
                e.cnae_principal, cn.nm_cnae AS atividade_principal,
@@ -2197,6 +2199,7 @@ def buscar_detalhes_grupo_endereco(cur, grid, glat, glon,
            AND e.cnpj_ordem = substr(g.cnpj_completo, 9, 4)
            AND e.cnpj_dv = substr(g.cnpj_completo, 13, 2)
           LEFT JOIN c_cnaes cn ON cn.cnae = e.cnae_principal
+          LEFT JOIN c_ceps cc ON cc.cep = e.cep
           LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
          WHERE g.latitude BETWEEN %(lat_min)s AND %(lat_max)s
            AND g.longitude BETWEEN %(lon_min)s AND %(lon_max)s
