@@ -1563,9 +1563,12 @@
             carregarPontosFiltradosViewport();
             return;
         }
-        // Sem filtro usamos grupos calculados no servidor. Em escalas mais
-        // afastadas (500 m/1 km) o recorte de enderecos seria grande demais:
-        // usa a grade agregada, que responde rapido e continua legivel.
+        // Escalas mais afastadas (1 km/500 m/300 m) usam SEMPRE a grade
+        // agregada de c_mapa_cnae. Nao tentamos agrupar enderecos no request.
+        if (mapa.getZoom() <= 15) {
+            carregarCelulas(true);
+            return;
+        }
         var consultaGruposVista = consultaGrupos();
         if (consultaGruposVista.raio > 0.8) {
             carregarCelulas(true);
