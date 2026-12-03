@@ -1377,9 +1377,14 @@
             '</div>';
     }
 
-    function carregarDetalhesGrupo(grupo, indice, marca) {
+    function carregarDetalhesGrupo(grupo, indice, marca, abrirPainel) {
         if (grupo.itens) {
-            marca.setPopupContent(htmlItensGrupo(grupo, indice));
+            if (abrirPainel) {
+                mostrarPainelItens(grupo.itens, 0,
+                    '/proximidade/?' + (grupo.consulta || ''), false);
+            } else {
+                marca.setPopupContent(htmlItensGrupo(grupo, indice));
+            }
             return;
         }
         if (grupo.carregando) return;
@@ -1405,10 +1410,14 @@
             });
             if (!grupo.itens.length) grupo.itens = pontos;
             itensPorGrupo[indice] = grupo;
-            marca.setPopupContent(htmlItensGrupo(grupo, indice));
+            if (abrirPainel) {
+                mostrarPainelItens(grupo.itens, 0,
+                    '/proximidade/?' + (grupo.consulta || ''), false);
+            } else {
+                marca.setPopupContent(htmlItensGrupo(grupo, indice));
+            }
         }).catch(function () {
-            marca.setPopupContent('<div class="prox-mapa__popup"><p>' +
-                'Não foi possível carregar as empresas agora.</p></div>');
+            aviso('Não foi possível carregar as empresas do grupo agora.', true);
         }).finally(function () {
             grupo.carregando = false;
         });
@@ -1475,10 +1484,17 @@
             marca.bindTooltip(n === 1
                 ? (soRua ? '1 empresa · referência da rua' : '1 empresa')
                 : fmt(n) + ' empresas', { direction: 'top' });
-            marca.bindPopup('<div class="prox-mapa__popup"><p>' +
-                'Carregando empresas…</p></div>');
-            marca.on('popupopen', function () {
-                carregarDetalhesGrupo(grupo, indice, marca);
+            var consulta = new URLSearchParams();
+            consulta.set('origem', Number(grupo.lat).toFixed(6) + ',' +
+                Number(grupo.lon).toFixed(6));
+            consulta.set('raio', '0.5');
+            if (el.getAttribute('data-matrizes') === '1') consulta.set('matrizes', '1');
+            var sit = el.getAttribute('data-situacao');
+            if (sit) consulta.set('situacao', sit);
+            grupo.consulta = consulta.toString();
+            // Abre o painel lateral, nao um popup preso na borda do mapa.
+            marca.on('click', function () {
+                carregarDetalhesGrupo(grupo, indice, marca, true);
             });
             camadaPontos.addLayer(marca);
         });
