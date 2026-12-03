@@ -548,6 +548,7 @@ def _poligonos_terra_brasil():
     return tuple(poligonos)
 
 
+@lru_cache(maxsize=20000)
 def coordenada_em_terra(lat, lon):
     """True quando (lat,lon) esta em terra firme (mascara BC250 do Brasil)."""
     try:
