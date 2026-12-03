@@ -46,6 +46,10 @@ urlpatterns = [
     path('proximidade/mapa/pontos/', views.proximidade_mapa_pontos,
          name='proximidade_mapa_pontos'),
 
+    # Grupos de enderecos calculados no servidor (zoom de rua)
+    path('proximidade/mapa/grupos/', views.proximidade_mapa_grupos,
+         name='proximidade_mapa_grupos'),
+
     # Todos os pontos do recorte filtrado (botao "mostrar todos no mapa")
     path('proximidade/mapa/filtrado/', views.proximidade_mapa_filtrado,
          name='proximidade_mapa_filtrado'),

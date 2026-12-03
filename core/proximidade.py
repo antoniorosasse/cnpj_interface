@@ -548,6 +548,26 @@ def _poligonos_terra_brasil():
     return tuple(poligonos)
 
 
+@lru_cache(maxsize=1)
+def _land_edges_por_banda():
+    """Arestas dos poligonos de terra em faixas de 0.01 grau.
+
+    Evita varrer todas as arestas da costa para cada ponto: o teste de raio
+    consulta somente as arestas que cruzam a faixa de latitude do ponto.
+    """
+    bandas = {}
+    for _min_lon, _min_lat, _max_lon, _max_lat, anel in _poligonos_terra_brasil():
+        for i in range(len(anel) - 1):
+            x1, y1 = anel[i]
+            x2, y2 = anel[i + 1]
+            lo, hi = (y1, y2) if y1 <= y2 else (y2, y1)
+            b0 = int((lo + 90.0) / 0.01)
+            b1 = int((hi + 90.0) / 0.01)
+            for b in range(b0, min(b1, b0 + 100) + 1):
+                bandas.setdefault(b, []).append((x1, y1, x2, y2))
+    return bandas
+
+
 @lru_cache(maxsize=20000)
 def coordenada_em_terra(lat, lon):
     """True quando (lat,lon) esta em terra firme (mascara BC250 do Brasil)."""
@@ -556,21 +576,13 @@ def coordenada_em_terra(lat, lon):
         lon = float(lon)
     except (TypeError, ValueError):
         return True
-    for min_lon, min_lat, max_lon, max_lat, anel in _poligonos_terra_brasil():
-        if lon < min_lon or lon > max_lon or lat < min_lat or lat > max_lat:
-            continue
-        dentro = False
-        j = len(anel) - 1
-        for i in range(len(anel)):
-            xi, yi = anel[i]
-            xj, yj = anel[j]
-            if ((yi > lat) != (yj > lat)) and (
-                    lon < (xj - xi) * (lat - yi) / ((yj - yi) or 1e-15) + xi):
-                dentro = not dentro
-            j = i
-        if dentro:
-            return True
-    return False
+    banda = int((lat + 90.0) / 0.01)
+    dentro = False
+    for x1, y1, x2, y2 in _land_edges_por_banda().get(banda, ()):
+        if ((y1 > lat) != (y2 > lat)) and (
+                lon < (x2 - x1) * (lat - y1) / ((y2 - y1) or 1e-15) + x1):
+            dentro = not dentro
+    return dentro
 
 
 def caixa_geografica(latitude, longitude, raio_km):
@@ -2190,6 +2202,51 @@ def buscar_grupos_cep_sem_endereco(cur, latitude, longitude, raio_km,
     return [{'cep': str(r['cep']), 'lat': float(r['latitude']),
              'lon': float(r['longitude']), 'n': int(r['n'])}
             for r in cur.fetchall()]
+
+
+def buscar_grupos_mapa_endereco(cur, latitude, longitude, raio_km, grid,
+                                   somente_matrizes=True, situacao=None,
+                                   limite=1000):
+    """Agrupa pontos de endereco na grade do zoom, no servidor.
+
+    Devolve so as celulas (contagem e media das coordenadas), nao os milhares
+    de estabelecimentos. O cliente desenha os grupos prontos.
+    """
+    params = {'lat': latitude, 'lon': longitude, 'raio': raio_km,
+              'grid': float(grid), 'limite': limite,
+              **caixa_geografica(latitude, longitude, raio_km)}
+    filtros = ['g.precisao IN (\'exato\', \'rua\')']
+    if somente_matrizes:
+        filtros.append('e.cd_matriz_filial = 1')
+    if situacao:
+        params['situacao'] = situacao
+        filtros.append('e.cd_sit_cadastro = %(situacao)s')
+    filtro = ' AND '.join(filtros)
+    hav = ('6371 * 2 * asin(sqrt(power(sin(radians((g.latitude - %(lat)s) / 2)), 2)'
+           ' + cos(radians(%(lat)s)) * cos(radians(g.latitude))'
+           ' * power(sin(radians((g.longitude - %(lon)s) / 2)), 2)))')
+    cur.execute(f"""
+        SELECT avg(g.latitude) AS lat, avg(g.longitude) AS lon,
+               count(*)::bigint AS n,
+               count(*) FILTER (WHERE g.precisao = 'exato')::bigint AS n_exato,
+               count(*) FILTER (WHERE g.precisao = 'rua')::bigint AS n_rua
+          FROM c_estab_geo g
+          JOIN c_estabelecimentos e
+            ON e.cnpj_basico = substr(g.cnpj_completo, 1, 8)
+           AND e.cnpj_ordem = substr(g.cnpj_completo, 9, 4)
+           AND e.cnpj_dv = substr(g.cnpj_completo, 13, 2)
+         WHERE g.latitude BETWEEN %(lat_min)s AND %(lat_max)s
+           AND g.longitude BETWEEN %(lon_min)s AND %(lon_max)s
+           AND {hav} <= %(raio)s
+           AND {filtro}
+         GROUP BY round(g.latitude / %(grid)s)::bigint,
+                  round(g.longitude / %(grid)s)::bigint
+         ORDER BY n DESC
+         LIMIT %(limite)s
+    """, params)
+    return [{'lat': float(r['lat']), 'lon': float(r['lon']),
+             'n': int(r['n']), 'n_exato': int(r['n_exato']),
+             'n_rua': int(r['n_rua'])} for r in cur.fetchall()]
 
 
 def buscar_pontos_mapa_endereco_todos(cur, latitude, longitude, raio_km,

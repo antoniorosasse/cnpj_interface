@@ -1328,6 +1328,115 @@
         });
     }
 
+    function gradeDoZoom(zoom) {
+        return zoom >= 20 ? 0.00002
+            : zoom >= 19 ? 0.00005
+            : zoom >= 18 ? 0.0001
+            : zoom >= 17 ? 0.0002
+            : zoom >= 16 ? 0.0005
+            : 0.001;
+    }
+
+    function consultaGrupos() {
+        var centro = mapa.getCenter();
+        var canto = mapa.getBounds().getNorthEast();
+        var raioVista = Math.max(0.1,
+            distanciaKm(centro.lat, centro.lng, canto.lat, canto.lng) * 1.3);
+        var p = new URLSearchParams();
+        p.set('origem', centro.lat.toFixed(5) + ',' + centro.lng.toFixed(5));
+        p.set('raio', raioVista.toFixed(2));
+        p.set('grid', String(gradeDoZoom(mapa.getZoom())));
+        if (el.getAttribute('data-matrizes') === '1') p.set('matrizes', '1');
+        var sit = el.getAttribute('data-situacao');
+        if (sit) p.set('situacao', sit);
+        return { chave: p.toString(), url: p.toString() };
+    }
+
+    function desenharGruposServidor(grupos) {
+        camadaPontos.clearLayers();
+        itensPorGrupo = [];
+        var total = 0;
+        (grupos || []).forEach(function (g) {
+            var n = Number(g.n) || 0;
+            if (!n) return;
+            total += n;
+            var temExato = Number(g.n_exato) > 0;
+            var soRua = !temExato && Number(g.n_rua) > 0;
+            var estilo;
+            if (n === 1 && temExato) {
+                estilo = { color: '#F8FAF5', weight: 2,
+                           fillColor: '#052E16', fillOpacity: 1 };
+            } else if (n === 1 && soRua) {
+                estilo = { color: '#052E16', weight: 2,
+                           fillColor: '#F8FAF5', fillOpacity: 0.9 };
+            } else if (temExato) {
+                estilo = { color: '#14532D', weight: 1,
+                           fillColor: '#16A34A', fillOpacity: 0.42 };
+            } else {
+                estilo = { color: '#92400E', weight: 1,
+                           fillColor: '#F59E0B', fillOpacity: 0.38 };
+            }
+            var raio = n > 1
+                ? Math.min(28, 7 + Math.log(n + 1) / Math.LN2 * 2.5)
+                : (TOQUE ? 9 : 6);
+            var marca = L.circleMarker([Number(g.lat), Number(g.lon)], estilo);
+            marca.options.radius = raio;
+            marca.bindTooltip(n === 1
+                ? (soRua ? '1 empresa · referência da rua' : '1 empresa')
+                : fmt(n) + ' empresas', { direction: 'top' });
+            var params = new URLSearchParams();
+            params.set('origem', Number(g.lat).toFixed(6) + ',' +
+                Number(g.lon).toFixed(6));
+            params.set('raio', '0.5');
+            if (el.getAttribute('data-matrizes') === '1') params.set('matrizes', '1');
+            var sit = el.getAttribute('data-situacao');
+            if (sit) params.set('situacao', sit);
+            marca.bindPopup(
+                '<div class="prox-mapa__popup"><strong>' + fmt(n) +
+                (n > 1 ? ' empresas nesta área' : ' empresa') + '</strong>' +
+                '<p>' + (temExato ? 'inclui endereço localizado'
+                                   : 'referência de rua (aproximada)') + '</p>' +
+                '<a class="btn btn-sm btn-primary prox-mapa__popup-link"' +
+                ' target="_blank" rel="noopener" href="/proximidade/?' +
+                params.toString() + '">Ver empresas nesta área' +
+                ' <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a></div>');
+            camadaPontos.addLayer(marca);
+        });
+        camadaPontos.addTo(mapa);
+        aviso(fmt((grupos || []).length) + ' grupo(s) · ' +
+              fmt(total) + ' empresas na área');
+    }
+
+    function carregarGruposZoom() {
+        if (mapa.getZoom() < ZOOM_PONTOS) return;
+        if (!window.fetch) return;
+        var consulta = consultaGrupos();
+        if (consulta.chave === ultimaChavePontos
+                && camadaPontos.getLayers().length) {
+            return;
+        }
+        ultimaChavePontos = consulta.chave;
+        var token = ++tokenPontos;
+        mostrarCarregando();
+        fetch('/proximidade/mapa/grupos/?' + consulta.url, {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        }).then(function (r) { return r.json(); }).then(function (payload) {
+            esconderCarregando();
+            if (token !== tokenPontos) return;
+            if (mapa.getZoom() < ZOOM_PONTOS) return;
+            if (payload && payload.erro) {
+                aviso(payload.erro);
+                return;
+            }
+            desenharGruposServidor(payload.grupos || []);
+            desenharGruposCep(payload.grupos_cep || []);
+        }).catch(function () {
+            esconderCarregando();
+            aviso('Não foi possível carregar os grupos do mapa.');
+        });
+    }
+
     function carregarPontosZoom() {
         if (el.getAttribute('data-filtrado') !== '1'
                 && mapa.hasLayer(camadaPagina)) {
@@ -1364,6 +1473,10 @@
             carregarPontosFiltradosViewport();
             return;
         }
+        // Sem filtro usamos grupos calculados no servidor: payload pequeno e
+        // comportamento previsivel em qualquer zoom de rua.
+        carregarGruposZoom();
+        return;
         var consulta = consultaPontos();
         if (ultimaCargaPontos
                 && ultimaCargaPontos.zoom === mapa.getZoom()

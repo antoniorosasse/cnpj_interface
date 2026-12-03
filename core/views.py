@@ -44,6 +44,7 @@ from core.proximidade import (
     buscar_pontos_mapa_amostra,
     buscar_pontos_mapa_endereco_todos,
     buscar_grupos_cep_sem_endereco,
+    buscar_grupos_mapa_endereco,
     buscar_pontos_mapa_amostra_cep,
     buscar_proximos_pontos_cnae,
     buscar_proximos_pontos_sem_cnae,
@@ -1909,6 +1910,52 @@ def proximidade_mapa_celulas(request):
         except Exception:
             pass
     return JsonResponse(payload)
+
+
+def proximidade_mapa_grupos(request):
+    """Grupos de enderecos por celula do zoom, calculados no servidor."""
+    origem_txt, raio, somente_matrizes, situacao = _params_proximidade(
+        request, fracionario=True)
+    if not origem_txt:
+        return JsonResponse({'erro': 'origem'}, status=400)
+    try:
+        grid = float(request.GET.get('grid') or 0.0002)
+    except (TypeError, ValueError):
+        grid = 0.0002
+    grid = max(0.00001, min(grid, 0.02))
+    limite = 1000
+    conn = None
+    grupos = []
+    grupos_cep = []
+    try:
+        conn = get_postgres_connection()
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            origem, erro = resolver_origem(cur, origem_txt)
+            if not origem:
+                return JsonResponse({'erro': erro}, status=400)
+            grupos = buscar_grupos_mapa_endereco(
+                cur, origem['latitude'], origem['longitude'], raio, grid,
+                somente_matrizes=somente_matrizes,
+                situacao=SITUACOES[situacao] if situacao else None,
+                limite=limite,
+            )
+            grupos = [g for g in grupos
+                      if coordenada_em_terra(g['lat'], g['lon'])]
+            grupos_cep = buscar_grupos_cep_sem_endereco(
+                cur, origem['latitude'], origem['longitude'], raio,
+                somente_matrizes=somente_matrizes,
+                situacao=SITUACOES[situacao] if situacao else None,
+            )
+    except Exception as e:
+        logger.exception('Erro nos grupos do mapa: %s', e)
+        return JsonResponse({'erro': 'Não foi possível carregar os grupos agora.'},
+                            status=503)
+    finally:
+        if conn:
+            conn.close()
+    return JsonResponse({'modo': 'grupos', 'grupos': grupos,
+                         'grupos_cep': grupos_cep, 'raio': raio,
+                         'grid': grid, 'limite': limite})
 
 
 def proximidade_mapa_pontos(request):
