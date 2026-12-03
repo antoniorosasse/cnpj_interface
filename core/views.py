@@ -1934,7 +1934,7 @@ def proximidade_mapa_pontos(request):
     limite = max(20, min(limite, 500))
     from django.utils import timezone
     versao = timezone.now().strftime('%Y-%m')
-    chave_cache = (f'mapa-pontos:v8:{versao}:{origem_txt}:{raio}:'
+    chave_cache = (f'mapa-pontos:v9:{versao}:{origem_txt}:{raio}:'
                    f'{1 if somente_matrizes else 0}:{situacao}:{limite}')
     try:
         payload_cache = cache.get(chave_cache)
@@ -1952,7 +1952,7 @@ def proximidade_mapa_pontos(request):
             if not origem:
                 return JsonResponse({'erro': erro}, status=400)
             mapa_modo = 'endereco'
-            if (raio <= 0.6
+            if (raio <= 1.2
                     and tem_tabela_total(cur, 'c_estab_geo')):
                 # Zoom de ~300 m: carrega TODOS os pontos de endereco da
                 # vista, exatos ou de rua, em vez de amostrar por hash.
@@ -1960,7 +1960,7 @@ def proximidade_mapa_pontos(request):
                     cur, origem['latitude'], origem['longitude'], raio,
                     somente_matrizes,
                     situacao=SITUACOES[situacao] if situacao else None,
-                    limite=1500,
+                    limite=3000,
                 )
                 mapa_modo = 'endereco'
                 linhas = [linha for linha in linhas

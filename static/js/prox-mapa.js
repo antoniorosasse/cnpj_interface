@@ -1359,7 +1359,7 @@
         tokenCelulas += 1;
         if (mapa.hasLayer(camadaCelulas)) mapa.removeLayer(camadaCelulas);
         camadaCelulas.clearLayers();
-        if (!window.fetch || pontosPedidos) return;
+        if (!window.fetch) return;
         if (el.getAttribute('data-filtrado') === '1') {
             carregarPontosFiltradosViewport();
             return;
