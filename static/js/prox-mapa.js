@@ -925,6 +925,9 @@
         (grupos || []).forEach(function (g) {
             var n = Number(g.n) || 0;
             if (!n) return;
+            // Nunca mostrar grupo fora do raio pesquisado.
+            if (dados.origem && dados.raio
+                    && !dentroRaioBusca(Number(g.lat), Number(g.lon))) return;
             var zc = mapa.getZoom();
             var fc = zc >= 20 ? 1 : zc >= 19 ? 0.55 : zc >= 18 ? 0.45
                 : zc >= 17 ? 0.36 : zc >= 16 ? 0.30
@@ -1425,6 +1428,9 @@
         (grupos || []).forEach(function (g) {
             var n = Number(g.n) || 0;
             if (!n) return;
+            // Nunca mostrar grupo fora do raio pesquisado.
+            if (dados.origem && dados.raio
+                    && !dentroRaioBusca(Number(g.lat), Number(g.lon))) return;
             total += n;
             var temExato = Number(g.n_exato) > 0;
             var soRua = !temExato && Number(g.n_rua) > 0;
