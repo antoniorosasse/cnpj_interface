@@ -2148,6 +2148,61 @@ def buscar_pontos_mapa_amostra(cur, latitude, longitude, raio_km,
 
 
 
+def buscar_pontos_mapa_endereco_todos(cur, latitude, longitude, raio_km,
+                                     somente_matrizes=True, situacao=None,
+                                     limite=1500):
+    """Todos os pontos de endereco dentro da vista (sem amostragem).
+
+    Usado no zoom de rua (a partir de ~300 m): os CNPJs com precisao exata
+    ou de rua nao podem aparecer/desaparecer conforme o hash da amostra.
+    """
+    params = {'lat': latitude, 'lon': longitude, 'raio': raio_km,
+              'limite': limite, **caixa_geografica(latitude, longitude, raio_km)}
+    filtros = []
+    if somente_matrizes:
+        filtros.append('e.cd_matriz_filial = 1')
+    if situacao:
+        params['situacao'] = situacao
+        filtros.append('e.cd_sit_cadastro = %(situacao)s')
+    filtro = (' AND ' + ' AND '.join(filtros)) if filtros else ''
+    hav = ('6371 * 2 * asin(sqrt(power(sin(radians((g.latitude - %(lat)s) / 2)), 2)'
+           ' + cos(radians(%(lat)s)) * cos(radians(g.latitude))'
+           ' * power(sin(radians((g.longitude - %(lon)s) / 2)), 2)))')
+    cur.execute(f"""
+        SELECT g.cnpj_completo, g.latitude, g.longitude,
+               g.precisao AS geo_precisao, {hav} AS km,
+               e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv,
+               e.nm_fantasia, e.logradouro, e.numero, e.bairro, e.uf,
+               e.ddd_1 || e.tel_1 AS telefone_1, e.email,
+               e.cnae_principal, cn.nm_cnae AS atividade_principal,
+               e.cd_sit_cadastro,
+               COALESCE(mg.nome, '') AS municipio_nome,
+               e.dt_ini
+          FROM c_estab_geo g
+          JOIN c_estabelecimentos e
+            ON e.cnpj_basico = substr(g.cnpj_completo, 1, 8)
+           AND e.cnpj_ordem = substr(g.cnpj_completo, 9, 4)
+           AND e.cnpj_dv = substr(g.cnpj_completo, 13, 2)
+          LEFT JOIN c_cnaes cn ON cn.cnae = e.cnae_principal
+          LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
+         WHERE g.latitude BETWEEN %(lat_min)s AND %(lat_max)s
+           AND g.longitude BETWEEN %(lon_min)s AND %(lon_max)s
+           AND {hav} <= %(raio)s {filtro}
+         ORDER BY md5(g.cnpj_completo::text)
+         LIMIT %(limite)s
+    """, params)
+    linhas = list(cur.fetchall())
+    if linhas:
+        basicos = sorted({l['cnpj_basico'] for l in linhas})
+        cur.execute('SELECT cnpj_basico, razao_social FROM c_empresas '
+                    'WHERE cnpj_basico = ANY(%s)', [basicos])
+        razoes = {r['cnpj_basico']: r['razao_social'] for r in cur.fetchall()}
+        for linha in linhas:
+            linha['razao_social'] = razoes.get(linha['cnpj_basico'])
+            linha['maps_url'] = montar_maps_url(linha)
+    return linhas
+
+
 def buscar_pontos_mapa_amostra_cep(cur, latitude, longitude, raio_km,
                                     somente_matrizes=True, situacao=None,
                                     limite=500):

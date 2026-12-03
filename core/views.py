@@ -42,6 +42,7 @@ from core.proximidade import (
     buscar_proximos_filtrado,
     buscar_proximos_filtrado_raio_endereco,
     buscar_pontos_mapa_amostra,
+    buscar_pontos_mapa_endereco_todos,
     buscar_pontos_mapa_amostra_cep,
     buscar_proximos_pontos_cnae,
     buscar_proximos_pontos_sem_cnae,
@@ -1931,7 +1932,7 @@ def proximidade_mapa_pontos(request):
     limite = max(20, min(limite, 500))
     from django.utils import timezone
     versao = timezone.now().strftime('%Y-%m')
-    chave_cache = (f'mapa-pontos:v6:{versao}:{origem_txt}:{raio}:'
+    chave_cache = (f'mapa-pontos:v7:{versao}:{origem_txt}:{raio}:'
                    f'{1 if somente_matrizes else 0}:{situacao}:{limite}')
     try:
         payload_cache = cache.get(chave_cache)
@@ -1948,7 +1949,22 @@ def proximidade_mapa_pontos(request):
             if not origem:
                 return JsonResponse({'erro': erro}, status=400)
             mapa_modo = 'endereco'
-            if (raio < 2
+            if (raio <= 0.6
+                    and tem_tabela_total(cur, 'c_estab_geo')):
+                # Zoom de ~300 m: carrega TODOS os pontos de endereco da
+                # vista, exatos ou de rua, em vez de amostrar por hash.
+                linhas = buscar_pontos_mapa_endereco_todos(
+                    cur, origem['latitude'], origem['longitude'], raio,
+                    somente_matrizes,
+                    situacao=SITUACOES[situacao] if situacao else None,
+                    limite=1500,
+                )
+                mapa_modo = 'endereco'
+                linhas = [linha for linha in linhas
+                          if (linha.get('geo_precisao') or '') in ('exato', 'rua')
+                          and coordenada_em_terra(linha.get('latitude'),
+                                                  linha.get('longitude'))]
+            elif (raio < 2
                     and tem_tabela_total(cur, 'c_estab_geo')):
                 # Zoom de rua: o ponto oficial pode ser o centro do CEP
                 # generico, a 1 km do endereco. Para a area visivel pequena,
