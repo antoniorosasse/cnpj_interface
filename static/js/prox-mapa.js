@@ -925,7 +925,9 @@
         (grupos || []).forEach(function (g) {
             var n = Number(g.n) || 0;
             if (!n) return;
-            var raio = Math.min(22, 5 + Math.log(n + 1) / Math.LN2 * 2);
+            var zc = mapa.getZoom();
+            var fc = zc >= 19 ? 1 : zc >= 18 ? 0.82 : zc >= 17 ? 0.64 : zc >= 16 ? 0.48 : 0.36;
+            var raio = Math.max(2.5, Math.min(22, 5 + Math.log(n + 1) / Math.LN2 * 2) * fc);
             var marca = L.circleMarker([g.lat, g.lon], {
                 radius: raio, color: '#92400E', weight: 1,
                 fillColor: '#F59E0B', fillOpacity: 0.24
@@ -1435,8 +1437,17 @@
                 estilo = { color: '#92400E', weight: 1,
                            fillColor: '#F59E0B', fillOpacity: 0.26 };
             }
+            // Bolhas de grupo encolhem no zoom afastado para nao poluir;
+            // pontos individuais mantem o tamanho.
+            var zoomGrupo = mapa.getZoom();
+            var fatorGrupo = zoomGrupo >= 19 ? 1
+                : zoomGrupo >= 18 ? 0.82
+                : zoomGrupo >= 17 ? 0.64
+                : zoomGrupo >= 16 ? 0.48
+                : 0.36;
             var raio = n > 1
-                ? Math.min(20, 5 + Math.log(n + 1) / Math.LN2 * 1.8)
+                ? Math.max(2.5, Math.min(20,
+                    5 + Math.log(n + 1) / Math.LN2 * 1.8) * fatorGrupo)
                 : (TOQUE ? 7 : 5);
             var grupo = {
                 lat: Number(g.lat), lon: Number(g.lon),
