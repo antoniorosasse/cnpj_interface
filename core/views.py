@@ -43,6 +43,7 @@ from core.proximidade import (
     buscar_proximos_filtrado_raio_endereco,
     buscar_pontos_mapa_amostra,
     buscar_pontos_mapa_endereco_todos,
+    buscar_grupos_cep_sem_endereco,
     buscar_pontos_mapa_amostra_cep,
     buscar_proximos_pontos_cnae,
     buscar_proximos_pontos_sem_cnae,
@@ -1638,6 +1639,7 @@ def proximidade_mapa(request):
     if not origem_txt:
         return JsonResponse({'erro': 'origem'}, status=400)
 
+    grupos_cep = []
     conn = None
     try:
         conn = get_postgres_connection()
@@ -1932,7 +1934,7 @@ def proximidade_mapa_pontos(request):
     limite = max(20, min(limite, 500))
     from django.utils import timezone
     versao = timezone.now().strftime('%Y-%m')
-    chave_cache = (f'mapa-pontos:v7:{versao}:{origem_txt}:{raio}:'
+    chave_cache = (f'mapa-pontos:v8:{versao}:{origem_txt}:{raio}:'
                    f'{1 if somente_matrizes else 0}:{situacao}:{limite}')
     try:
         payload_cache = cache.get(chave_cache)
@@ -1941,6 +1943,7 @@ def proximidade_mapa_pontos(request):
     if payload_cache is not None:
         return JsonResponse(payload_cache)
 
+    grupos_cep = []
     conn = None
     try:
         conn = get_postgres_connection()
@@ -1964,6 +1967,11 @@ def proximidade_mapa_pontos(request):
                           if (linha.get('geo_precisao') or '') in ('exato', 'rua')
                           and coordenada_em_terra(linha.get('latitude'),
                                                   linha.get('longitude'))]
+                grupos_cep = buscar_grupos_cep_sem_endereco(
+                    cur, origem['latitude'], origem['longitude'], raio,
+                    somente_matrizes=somente_matrizes,
+                    situacao=SITUACOES[situacao] if situacao else None,
+                )
             elif (raio < 2
                     and tem_tabela_total(cur, 'c_estab_geo')):
                 # Zoom de rua: o ponto oficial pode ser o centro do CEP
@@ -2073,7 +2081,7 @@ def proximidade_mapa_pontos(request):
             'endereco': _endereco_curto(linha),
         })
     payload = {'pontos': pontos, 'raio': raio, 'limite': limite,
-               'modo': mapa_modo}
+               'modo': mapa_modo, 'grupos_cep': grupos_cep}
     try:
         cache.set(chave_cache, payload, 30 * 24 * 3600)
     except Exception:

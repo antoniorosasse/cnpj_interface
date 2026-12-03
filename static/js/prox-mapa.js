@@ -916,7 +916,42 @@
     // o mapa em recortes grandes; a densidade continua sendo o resumo do raio.
     var ZOOM_PONTOS = 14;
     var camadaPontos = L.layerGroup();
+    var camadaGruposCep = L.layerGroup();
     var itensPorGrupo = [];
+    var ultimaCargaPontos = null;
+
+    function desenharGruposCep(grupos) {
+        camadaGruposCep.clearLayers();
+        (grupos || []).forEach(function (g) {
+            var n = Number(g.n) || 0;
+            if (!n) return;
+            var raio = Math.min(26, 7 + Math.log(n + 1) / Math.LN2 * 3);
+            var marca = L.circleMarker([g.lat, g.lon], {
+                radius: raio, color: '#92400E', weight: 1.2,
+                fillColor: '#F59E0B', fillOpacity: 0.35
+            });
+            marca.bindTooltip(fmt(n) + ' empresas sem endereço exato', {
+                direction: 'top'
+            });
+            var params = new URLSearchParams();
+            params.set('origem', Number(g.lat).toFixed(6) + ',' +
+                Number(g.lon).toFixed(6));
+            params.set('raio', '1');
+            if (el.getAttribute('data-matrizes') === '1') params.set('matrizes', '1');
+            var sit = el.getAttribute('data-situacao');
+            if (sit) params.set('situacao', sit);
+            marca.bindPopup(
+                '<div class="prox-mapa__popup"><strong>' + fmt(n) +
+                ' empresas sem endereço exato</strong>' +
+                '<p>agrupadas pelo centro do CEP ' + esc(g.cep || '') + '</p>' +
+                '<a class="btn btn-sm btn-primary prox-mapa__popup-link"' +
+                ' target="_blank" rel="noopener" href="/proximidade/?' +
+                params.toString() + '">Ver empresas nesta área' +
+                ' <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a></div>');
+            camadaGruposCep.addLayer(marca);
+        });
+        if (camadaGruposCep.getLayers().length) camadaGruposCep.addTo(mapa);
+    }
     var pontosPedidos = false;
     var ultimaChavePontos = '';
 
@@ -924,8 +959,10 @@
         // Raio que cobre a vista: do centro ate o canto (com 5% de folga).
         var centro = mapa.getCenter();
         var canto = mapa.getBounds().getNorthEast();
+        // Buffer de 80%: pequenos arrastos continuam usando os pontos ja
+        // carregados, sem piscar/apagar a camada.
         var raioVista = Math.max(0.1,
-            distanciaKm(centro.lat, centro.lng, canto.lat, canto.lng) * 1.05);
+            distanciaKm(centro.lat, centro.lng, canto.lat, canto.lng) * 1.8);
         var params = new URLSearchParams();
         params.set('origem', centro.lat.toFixed(5) + ',' + centro.lng.toFixed(5));
         params.set('raio', raioVista.toFixed(2));
@@ -935,6 +972,7 @@
         params.set('limite', '500');
         return {
             chave: centro.lat.toFixed(3) + ',' + centro.lng.toFixed(3) + '|' + mapa.getZoom(),
+            lat: centro.lat, lon: centro.lng, raio: raioVista,
             url: params.toString()
         };
     }
@@ -1308,6 +1346,9 @@
             pontosZoomAtuais = [];
             pontosPedidos = false;
             ultimaChavePontos = '';
+            ultimaCargaPontos = null;
+            camadaGruposCep.clearLayers();
+            if (mapa.hasLayer(camadaGruposCep)) mapa.removeLayer(camadaGruposCep);
             if (el.getAttribute('data-filtrado') === '1') {
                 carregarCelulasFiltradas();
             } else {
@@ -1324,6 +1365,15 @@
             return;
         }
         var consulta = consultaPontos();
+        if (ultimaCargaPontos
+                && ultimaCargaPontos.zoom === mapa.getZoom()
+                && camadaPontos.getLayers().length) {
+            var dist = distanciaKm(consulta.lat, consulta.lon,
+                                   ultimaCargaPontos.lat, ultimaCargaPontos.lon);
+            if (dist < ultimaCargaPontos.raio * 0.45) {
+                return;
+            }
+        }
         if (consulta.chave === ultimaChavePontos && camadaPontos.getLayers().length) {
             return;
         }
@@ -1357,6 +1407,11 @@
                 return dentroRaioBusca(Number(ponto.lat), Number(ponto.lon));
             });
             pontosZoomAtuais = pontosVisiveis;
+            ultimaCargaPontos = {
+                lat: consulta.lat, lon: consulta.lon,
+                raio: consulta.raio, zoom: mapa.getZoom()
+            };
+            desenharGruposCep(payload.grupos_cep || []);
             // Varias empresas podem cair na MESMA coordenada (endereco de rua =
             // media do logradouro, ou centro do CEP). Em vez de empilhar bolinhas,
             // agrupa e escreve quantas sao - so o 'exato' (CNEFE com numero) e

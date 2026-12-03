@@ -2148,6 +2148,49 @@ def buscar_pontos_mapa_amostra(cur, latitude, longitude, raio_km,
 
 
 
+def buscar_grupos_cep_sem_endereco(cur, latitude, longitude, raio_km,
+                                      somente_matrizes=True, situacao=None,
+                                      limite=300):
+    """Empresas sem endereco exato/rua, agrupadas pelo centro do CEP.
+
+    No zoom de rua elas nao entram na camada de pontos (nao ha coordenada
+    confiavel); em vez de desaparecerem, viram bolhas de contagem por CEP.
+    """
+    params = {'lat': latitude, 'lon': longitude, 'raio': raio_km,
+              'limite': limite,
+              **caixa_geografica(latitude, longitude, raio_km)}
+    filtros = []
+    if somente_matrizes:
+        filtros.append('e.cd_matriz_filial = 1')
+    if situacao:
+        params['situacao'] = situacao
+        filtros.append('e.cd_sit_cadastro = %(situacao)s')
+    filtro = (' AND ' + ' AND '.join(filtros)) if filtros else ''
+    hav = ('6371 * 2 * asin(sqrt(power(sin(radians((c.latitude - %(lat)s) / 2)), 2)'
+           ' + cos(radians(%(lat)s)) * cos(radians(c.latitude))'
+           ' * power(sin(radians((c.longitude - %(lon)s) / 2)), 2)))')
+    cur.execute(f"""
+        SELECT c.cep, c.latitude, c.longitude, count(*)::bigint AS n
+          FROM c_estabelecimentos e
+          JOIN c_ceps c ON c.cep = e.cep
+          LEFT JOIN c_estab_geo g
+            ON g.cnpj_completo = e.cnpj_basico || e.cnpj_ordem || e.cnpj_dv
+         WHERE c.latitude BETWEEN %(lat_min)s AND %(lat_max)s
+           AND c.longitude BETWEEN %(lon_min)s AND %(lon_max)s
+           AND {hav} <= %(raio)s
+           AND (g.cnpj_completo IS NULL
+                OR g.precisao IS NULL
+                OR g.precisao NOT IN ('exato', 'rua'))
+           {filtro}
+         GROUP BY c.cep, c.latitude, c.longitude
+         ORDER BY n DESC
+         LIMIT %(limite)s
+    """, params)
+    return [{'cep': str(r['cep']), 'lat': float(r['latitude']),
+             'lon': float(r['longitude']), 'n': int(r['n'])}
+            for r in cur.fetchall()]
+
+
 def buscar_pontos_mapa_endereco_todos(cur, latitude, longitude, raio_km,
                                      somente_matrizes=True, situacao=None,
                                      limite=1500):
