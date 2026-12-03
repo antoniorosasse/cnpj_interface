@@ -1527,6 +1527,40 @@
         });
     }
 
+    function carregarCelulasAlta() {
+        if (!window.fetch) return;
+        var centro = mapa.getCenter();
+        var canto = mapa.getBounds().getNorthEast();
+        var raioVista = Math.max(0.5,
+            distanciaKm(centro.lat, centro.lng, canto.lat, canto.lng) * 1.05);
+        var p = new URLSearchParams();
+        p.set('lat', centro.lat.toFixed(5));
+        p.set('lon', centro.lng.toFixed(5));
+        p.set('raio', raioVista.toFixed(2));
+        p.set('zoom', String(mapa.getZoom()));
+        if (el.getAttribute('data-matrizes') === '1') p.set('matrizes', '1');
+        var sit = el.getAttribute('data-situacao');
+        if (sit) p.set('situacao', sit);
+        var token = ++tokenCelulas;
+        mostrarCarregando();
+        fetch('/proximidade/mapa/celulas/?' + p.toString(), {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        }).then(function (r) { return r.json(); }).then(function (payload) {
+            esconderCarregando();
+            if (token !== tokenCelulas) return;
+            if (mapa.getZoom() > 15) return;
+            if (payload && payload.erro) {
+                aviso('Não foi possível carregar a grade agregada.');
+                return;
+            }
+            desenharCelulas(payload);
+        }).catch(function () {
+            esconderCarregando();
+            aviso('Não foi possível carregar a grade agregada.');
+        });
+    }
+
     function carregarPontosZoom() {
         if (el.getAttribute('data-filtrado') !== '1'
                 && mapa.hasLayer(camadaPagina)) {
@@ -1566,7 +1600,7 @@
         // Escalas mais afastadas (1 km/500 m/300 m) usam SEMPRE a grade
         // agregada de c_mapa_cnae. Nao tentamos agrupar enderecos no request.
         if (mapa.getZoom() <= 15) {
-            carregarCelulas(true);
+            carregarCelulasAlta();
             return;
         }
         var consultaGruposVista = consultaGrupos();
