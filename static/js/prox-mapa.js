@@ -1287,8 +1287,8 @@
         });
     }
 
-    function carregarCelulas() {
-        if (mapa.getZoom() >= ZOOM_PONTOS) {
+    function carregarCelulas(alta) {
+        if (!alta && mapa.getZoom() >= ZOOM_PONTOS) {
             tokenCelulas += 1;
             if (mapa.hasLayer(camadaCelulas)) mapa.removeLayer(camadaCelulas);
             camadaCelulas.clearLayers();
@@ -1299,7 +1299,8 @@
             if (mapa.hasLayer(camadaCelulas)) mapa.removeLayer(camadaCelulas);
             return;
         }
-        if (!window.fetch || celulasPedidas) return;
+        if (!window.fetch) return;
+        if (!alta && celulasPedidas) return;
         var consulta = consultaCelulas();
         if (consulta.chave === ultimaChaveCelulas
                 && camadaCelulas.getLayers().length) return;
@@ -1569,8 +1570,14 @@
             carregarPontosFiltradosViewport();
             return;
         }
-        // Sem filtro usamos grupos calculados no servidor: payload pequeno e
-        // comportamento previsivel em qualquer zoom de rua.
+        // Sem filtro usamos grupos calculados no servidor. Em escalas mais
+        // afastadas (500 m/1 km) o recorte de enderecos seria grande demais:
+        // usa a grade agregada, que responde rapido e continua legivel.
+        var consultaGruposVista = consultaGrupos();
+        if (consultaGruposVista.raio > 1.0) {
+            carregarCelulas(true);
+            return;
+        }
         carregarGruposZoom();
         return;
         var consulta = consultaPontos();
