@@ -926,8 +926,9 @@
             var n = Number(g.n) || 0;
             if (!n) return;
             var zc = mapa.getZoom();
-            var fc = zc >= 18 ? 0.80 : zc >= 17 ? 0.50 : zc >= 16 ? 0.35
-                : zc >= 15 ? 0.25 : zc >= 14 ? 0.10 : 0.08;
+            var fc = zc >= 20 ? 1 : zc >= 19 ? 0.55 : zc >= 18 ? 0.45
+                : zc >= 17 ? 0.36 : zc >= 16 ? 0.30
+                : zc >= 15 ? 0.25 : zc >= 14 ? 0.20 : 0.16;
             var raio = Math.max(2.5, Math.min(22, 5 + Math.log(n + 1) / Math.LN2 * 2) * fc);
             var marca = L.circleMarker([g.lat, g.lon], {
                 radius: raio, color: '#92400E', weight: 1,
@@ -1441,16 +1442,26 @@
             // Bolhas de grupo encolhem no zoom afastado para nao poluir;
             // pontos individuais mantem o tamanho.
             var zoomGrupo = mapa.getZoom();
-            var fatorGrupo = zoomGrupo >= 18 ? 0.80
-                : zoomGrupo >= 17 ? 0.50
-                : zoomGrupo >= 16 ? 0.35
+            var fatorGrupo = zoomGrupo >= 20 ? 1
+                : zoomGrupo >= 19 ? 0.55
+                : zoomGrupo >= 18 ? 0.45
+                : zoomGrupo >= 17 ? 0.36
+                : zoomGrupo >= 16 ? 0.30
                 : zoomGrupo >= 15 ? 0.25
-                : zoomGrupo >= 14 ? 0.10
-                : 0.08;
+                : zoomGrupo >= 14 ? 0.20
+                : 0.16;
+            var fatorPonto = zoomGrupo >= 20 ? 1
+                : zoomGrupo >= 19 ? 0.58
+                : zoomGrupo >= 18 ? 0.48
+                : zoomGrupo >= 17 ? 0.40
+                : zoomGrupo >= 16 ? 0.33
+                : zoomGrupo >= 15 ? 0.27
+                : zoomGrupo >= 14 ? 0.22
+                : 0.18;
             var raio = n > 1
-                ? Math.max(2.5, Math.min(20,
+                ? Math.max(2.2, Math.min(20,
                     5 + Math.log(n + 1) / Math.LN2 * 1.8) * fatorGrupo)
-                : (TOQUE ? 7 : 5);
+                : Math.max(2.2, (TOQUE ? 7 : 5) * fatorPonto);
             var grupo = {
                 lat: Number(g.lat), lon: Number(g.lon),
                 glat: Number(g.glat), glon: Number(g.glon),
