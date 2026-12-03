@@ -1527,6 +1527,54 @@
         });
     }
 
+    function carregarTilesAlta() {
+        if (!window.fetch) return;
+        var z = Math.max(13, Math.min(15, Math.floor(mapa.getZoom())));
+        var tiles = tilesDaVista(z);
+        if (tiles.length > 24) return;
+        var token = ++tokenCelulas;
+        mostrarCarregando();
+        var tarefas = tiles.map(function (t) {
+            var k = t.join('/');
+            if (cacheTiles[k]) return Promise.resolve(cacheTiles[k]);
+            return fetch(urlTile(t), {
+                headers: { 'Accept': 'application/json' },
+                credentials: 'same-origin'
+            }).then(function (r) { return r.json(); }).then(function (d) {
+                guardarTile(k, d);
+                return d;
+            }).catch(function () { return null; });
+        });
+        Promise.all(tarefas).then(function (respostas) {
+            esconderCarregando();
+            if (token !== tokenCelulas) return;
+            var vistos = {};
+            var celulas = [];
+            var grao = 0.05;
+            var total = 0;
+            respostas.forEach(function (d) {
+                if (!d || d.erro) return;
+                grao = Number(d.grao) || grao;
+                (d.celulas || []).forEach(function (c) {
+                    var k = Number(c[0]).toFixed(5) + ',' + Number(c[1]).toFixed(5);
+                    if (vistos[k]) return;
+                    vistos[k] = true;
+                    celulas.push(c);
+                    total += Number(c[2]) || 0;
+                });
+            });
+            if (!celulas.length) {
+                aviso('Sem concentração de empresas nesta área.');
+                return;
+            }
+            desenharCelulas({celulas: celulas, grao: grao,
+                             total_empresas: total, limite: 2000});
+        }).catch(function () {
+            esconderCarregando();
+            aviso('Não foi possível carregar os tiles do mapa.');
+        });
+    }
+
     function carregarCelulasAlta() {
         if (!window.fetch) return;
         var centro = mapa.getCenter();
@@ -1600,7 +1648,7 @@
         // Escalas mais afastadas (1 km/500 m/300 m) usam SEMPRE a grade
         // agregada de c_mapa_cnae. Nao tentamos agrupar enderecos no request.
         if (mapa.getZoom() <= 15) {
-            carregarCelulasAlta();
+            carregarTilesAlta();
             return;
         }
         var consultaGruposVista = consultaGrupos();

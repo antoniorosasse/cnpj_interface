@@ -1806,7 +1806,7 @@ def proximidade_mapa_tile(request, z, x, y):
 
     if filtros_proximidade(request)['filtrado']:
         return JsonResponse({'erro': 'filtrado'})
-    if z < 1 or z > 14:
+    if z < 1 or z > 15:
         return JsonResponse({'erro': 'zoom'}, status=400)
     n = 2 ** z
     if x < 0 or x >= n or y < 0 or y >= n:
@@ -1844,6 +1844,25 @@ def proximidade_mapa_tile(request, z, x, y):
         try:
             conn = get_postgres_connection()
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
+                # Piramide pre-calculada (1 km/500 m/300 m) para o caso sem
+                # filtro de situacao, que e o caminho comum do mapa.
+                if situacao_codigo is None:
+                    cur.execute("SELECT to_regclass('public.c_mapa_tiles')")
+                    if cur.fetchone()[0]:
+                        cur.execute(
+                            'SELECT grao, celulas, total_empresas '
+                            'FROM c_mapa_tiles WHERE z=%s AND x=%s AND y=%s '
+                            'AND matrizes=%s',
+                            [z, x, y, 1 if matrizes else 0])
+                        reg = cur.fetchone()
+                        if reg:
+                            return JsonResponse({
+                                'grao': float(reg['grao']),
+                                'celulas': reg['celulas'],
+                                'total_empresas': int(reg['total_empresas']),
+                                'limite': 2000, 'z': z, 'x': x, 'y': y,
+                                'lat': round(lat_c, 6), 'lon': round(lon_c, 6),
+                            })
                 dados = buscar_celulas_mapa(
                     cur, lat_c, lon_c, raio, z, matrizes, situacao_codigo)
         except Exception as e:
