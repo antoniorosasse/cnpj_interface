@@ -926,7 +926,7 @@
             var n = Number(g.n) || 0;
             if (!n) return;
             var zc = mapa.getZoom();
-            var fc = zc >= 19 ? 1 : zc >= 18 ? 0.82 : zc >= 17 ? 0.64 : zc >= 16 ? 0.48 : 0.36;
+            var fc = zc >= 19 ? 1 : zc >= 18 ? 0.65 : zc >= 17 ? 0.45 : zc >= 16 ? 0.30 : 0.24;
             var raio = Math.max(2.5, Math.min(22, 5 + Math.log(n + 1) / Math.LN2 * 2) * fc);
             var marca = L.circleMarker([g.lat, g.lon], {
                 radius: raio, color: '#92400E', weight: 1,
@@ -1441,10 +1441,10 @@
             // pontos individuais mantem o tamanho.
             var zoomGrupo = mapa.getZoom();
             var fatorGrupo = zoomGrupo >= 19 ? 1
-                : zoomGrupo >= 18 ? 0.82
-                : zoomGrupo >= 17 ? 0.64
-                : zoomGrupo >= 16 ? 0.48
-                : 0.36;
+                : zoomGrupo >= 18 ? 0.65
+                : zoomGrupo >= 17 ? 0.45
+                : zoomGrupo >= 16 ? 0.30
+                : 0.24;
             var raio = n > 1
                 ? Math.max(2.5, Math.min(20,
                     5 + Math.log(n + 1) / Math.LN2 * 1.8) * fatorGrupo)
