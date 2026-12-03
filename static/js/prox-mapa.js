@@ -1416,9 +1416,20 @@
             // media do logradouro, ou centro do CEP). Em vez de empilhar bolinhas,
             // agrupa e escreve quantas sao - so o 'exato' (CNEFE com numero) e
             // realmente um ponto de endereco individual.
+            // Agrupamento hierarquico por zoom: no zoom de rua ainda forma
+            // bolhas; ao aproximar, a grade diminui e as bolhas viram pontos
+            // exatos (solidos) ou referencias de rua (aneis).
+            var zoomAtual = mapa.getZoom();
+            var grade = zoomAtual >= 20 ? 0.00002
+                : zoomAtual >= 19 ? 0.00005
+                : zoomAtual >= 18 ? 0.0001
+                : zoomAtual >= 17 ? 0.0002
+                : zoomAtual >= 16 ? 0.0005
+                : 0.001;
             var gruposPontos = {};
             pontosVisiveis.forEach(function (ponto) {
-                var chave = Number(ponto.lat).toFixed(5) + ',' + Number(ponto.lon).toFixed(5);
+                var chave = Math.round(Number(ponto.lat) / grade) + ',' +
+                    Math.round(Number(ponto.lon) / grade);
                 if (!gruposPontos[chave]) {
                     gruposPontos[chave] = { lat: ponto.lat, lon: ponto.lon, itens: [] };
                 }
