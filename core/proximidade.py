@@ -2227,6 +2227,8 @@ def buscar_grupos_mapa_endereco(cur, latitude, longitude, raio_km, grid,
            ' * power(sin(radians((g.longitude - %(lon)s) / 2)), 2)))')
     cur.execute(f"""
         SELECT avg(g.latitude) AS lat, avg(g.longitude) AS lon,
+               round(g.latitude / %(grid)s)::bigint AS glat,
+               round(g.longitude / %(grid)s)::bigint AS glon,
                count(*)::bigint AS n,
                count(*) FILTER (WHERE g.precisao = 'exato')::bigint AS n_exato,
                count(*) FILTER (WHERE g.precisao = 'rua')::bigint AS n_rua
@@ -2245,6 +2247,7 @@ def buscar_grupos_mapa_endereco(cur, latitude, longitude, raio_km, grid,
          LIMIT %(limite)s
     """, params)
     return [{'lat': float(r['lat']), 'lon': float(r['lon']),
+             'glat': int(r['glat']), 'glon': int(r['glon']),
              'n': int(r['n']), 'n_exato': int(r['n_exato']),
              'n_rua': int(r['n_rua'])} for r in cur.fetchall()]
 

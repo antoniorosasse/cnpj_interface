@@ -925,10 +925,10 @@
         (grupos || []).forEach(function (g) {
             var n = Number(g.n) || 0;
             if (!n) return;
-            var raio = Math.min(26, 7 + Math.log(n + 1) / Math.LN2 * 3);
+            var raio = Math.min(22, 5 + Math.log(n + 1) / Math.LN2 * 2);
             var marca = L.circleMarker([g.lat, g.lon], {
-                radius: raio, color: '#92400E', weight: 1.2,
-                fillColor: '#F59E0B', fillOpacity: 0.35
+                radius: raio, color: '#92400E', weight: 1,
+                fillColor: '#F59E0B', fillOpacity: 0.24
             });
             marca.bindTooltip(fmt(n) + ' empresas sem endereço exato', {
                 direction: 'top'
@@ -1352,10 +1352,69 @@
         return { chave: p.toString(), url: p.toString() };
     }
 
+    function htmlItensGrupo(grupo, indice) {
+        var n = Number(grupo.n) || 0;
+        var itens = (grupo.itens || []).slice(0, 5).map(function (item) {
+            return '<li><a href="' + esc(item.url) + '" target="_blank" rel="noopener">' +
+                esc(item.nome || item.razao || cnpj(item.cnpj)) + '</a>' +
+                '<span class="prox-mapa__popup-meta">' + esc(cnpj(item.cnpj)) +
+                (item.endereco ? ' · ' + esc(item.endereco) : '') + '</span></li>';
+        }).join('');
+        var acao = n > 1
+            ? '<button type="button" class="prox-mapa__popup-link btn btn-sm btn-primary"' +
+              ' data-grupo="' + indice + '">Ver as ' + fmt(n) + ' empresas</button>'
+            : '<a class="prox-mapa__popup-link btn btn-sm btn-primary" target="_blank"' +
+              ' rel="noopener" href="' + esc((grupo.itens && grupo.itens[0] && grupo.itens[0].url) || '#') + '">Abrir ficha</a>';
+        return '<div class="prox-mapa__popup"><strong>' + fmt(n) +
+            (n > 1 ? ' empresas nesta área' : ' empresa') + '</strong>' +
+            '<p>' + (grupo.n_exato > 0 ? 'endereço localizado'
+                                      : 'referência de rua (aproximada)') + '</p>' +
+            acao + (itens ? '<ul class="prox-mapa__popup-lista">' + itens + '</ul>' : '') +
+            '</div>';
+    }
+
+    function carregarDetalhesGrupo(grupo, indice, marca) {
+        if (grupo.itens) {
+            marca.setPopupContent(htmlItensGrupo(grupo, indice));
+            return;
+        }
+        if (grupo.carregando) return;
+        grupo.carregando = true;
+        var grade = Number(grupo.grid) || gradeDoZoom(mapa.getZoom());
+        var raio = Math.max(0.02, grade * 111.32 * 0.9);
+        var p = new URLSearchParams();
+        p.set('origem', Number(grupo.lat).toFixed(6) + ',' +
+            Number(grupo.lon).toFixed(6));
+        p.set('raio', raio.toFixed(3));
+        p.set('limite', '500');
+        if (el.getAttribute('data-matrizes') === '1') p.set('matrizes', '1');
+        var sit = el.getAttribute('data-situacao');
+        if (sit) p.set('situacao', sit);
+        fetch('/proximidade/mapa/pontos/?' + p.toString(), {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        }).then(function (r) { return r.json(); }).then(function (payload) {
+            var pontos = (payload && payload.pontos) || [];
+            grupo.itens = pontos.filter(function (item) {
+                return Math.round(Number(item.lat) / grade) === Number(grupo.glat)
+                    && Math.round(Number(item.lon) / grade) === Number(grupo.glon);
+            });
+            if (!grupo.itens.length) grupo.itens = pontos;
+            itensPorGrupo[indice] = grupo;
+            marca.setPopupContent(htmlItensGrupo(grupo, indice));
+        }).catch(function () {
+            marca.setPopupContent('<div class="prox-mapa__popup"><p>' +
+                'Não foi possível carregar as empresas agora.</p></div>');
+        }).finally(function () {
+            grupo.carregando = false;
+        });
+    }
+
     function desenharGruposServidor(grupos) {
         camadaPontos.clearLayers();
         itensPorGrupo = [];
         var total = 0;
+        var grade = gradeDoZoom(mapa.getZoom());
         (grupos || []).forEach(function (g) {
             var n = Number(g.n) || 0;
             if (!n) return;
@@ -1364,42 +1423,39 @@
             var soRua = !temExato && Number(g.n_rua) > 0;
             var estilo;
             if (n === 1 && temExato) {
-                estilo = { color: '#F8FAF5', weight: 2,
-                           fillColor: '#052E16', fillOpacity: 1 };
+                estilo = { color: '#F8FAF5', weight: 1.5,
+                           fillColor: '#052E16', fillOpacity: 0.92 };
             } else if (n === 1 && soRua) {
-                estilo = { color: '#052E16', weight: 2,
-                           fillColor: '#F8FAF5', fillOpacity: 0.9 };
+                estilo = { color: '#052E16', weight: 1.5,
+                           fillColor: '#F8FAF5', fillOpacity: 0.72 };
             } else if (temExato) {
                 estilo = { color: '#14532D', weight: 1,
-                           fillColor: '#16A34A', fillOpacity: 0.42 };
+                           fillColor: '#16A34A', fillOpacity: 0.30 };
             } else {
                 estilo = { color: '#92400E', weight: 1,
-                           fillColor: '#F59E0B', fillOpacity: 0.38 };
+                           fillColor: '#F59E0B', fillOpacity: 0.26 };
             }
             var raio = n > 1
-                ? Math.min(28, 7 + Math.log(n + 1) / Math.LN2 * 2.5)
-                : (TOQUE ? 9 : 6);
-            var marca = L.circleMarker([Number(g.lat), Number(g.lon)], estilo);
+                ? Math.min(20, 5 + Math.log(n + 1) / Math.LN2 * 1.8)
+                : (TOQUE ? 7 : 5);
+            var grupo = {
+                lat: Number(g.lat), lon: Number(g.lon),
+                glat: Number(g.glat), glon: Number(g.glon),
+                grid: grade, n: n, n_exato: Number(g.n_exato),
+                n_rua: Number(g.n_rua), itens: null
+            };
+            var indice = itensPorGrupo.length;
+            itensPorGrupo.push(grupo);
+            var marca = L.circleMarker([grupo.lat, grupo.lon], estilo);
             marca.options.radius = raio;
             marca.bindTooltip(n === 1
                 ? (soRua ? '1 empresa · referência da rua' : '1 empresa')
                 : fmt(n) + ' empresas', { direction: 'top' });
-            var params = new URLSearchParams();
-            params.set('origem', Number(g.lat).toFixed(6) + ',' +
-                Number(g.lon).toFixed(6));
-            params.set('raio', '0.5');
-            if (el.getAttribute('data-matrizes') === '1') params.set('matrizes', '1');
-            var sit = el.getAttribute('data-situacao');
-            if (sit) params.set('situacao', sit);
-            marca.bindPopup(
-                '<div class="prox-mapa__popup"><strong>' + fmt(n) +
-                (n > 1 ? ' empresas nesta área' : ' empresa') + '</strong>' +
-                '<p>' + (temExato ? 'inclui endereço localizado'
-                                   : 'referência de rua (aproximada)') + '</p>' +
-                '<a class="btn btn-sm btn-primary prox-mapa__popup-link"' +
-                ' target="_blank" rel="noopener" href="/proximidade/?' +
-                params.toString() + '">Ver empresas nesta área' +
-                ' <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></a></div>');
+            marca.bindPopup('<div class="prox-mapa__popup"><p>' +
+                'Carregando empresas…</p></div>');
+            marca.on('popupopen', function () {
+                carregarDetalhesGrupo(grupo, indice, marca);
+            });
             camadaPontos.addLayer(marca);
         });
         camadaPontos.addTo(mapa);
