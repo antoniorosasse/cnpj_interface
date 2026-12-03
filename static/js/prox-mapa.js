@@ -962,7 +962,7 @@
         // Buffer de 80%: pequenos arrastos continuam usando os pontos ja
         // carregados, sem piscar/apagar a camada.
         var raioVista = Math.max(0.1,
-            distanciaKm(centro.lat, centro.lng, canto.lat, canto.lng) * 1.8);
+            distanciaKm(centro.lat, centro.lng, canto.lat, canto.lng) * 1.3);
         var params = new URLSearchParams();
         params.set('origem', centro.lat.toFixed(5) + ',' + centro.lng.toFixed(5));
         params.set('raio', raioVista.toFixed(2));
