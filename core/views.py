@@ -1847,8 +1847,8 @@ def proximidade_mapa_tile(request, z, x, y):
                 # Piramide pre-calculada (1 km/500 m/300 m) para o caso sem
                 # filtro de situacao, que e o caminho comum do mapa.
                 if situacao_codigo is None:
-                    cur.execute("SELECT to_regclass('public.c_mapa_tiles')")
-                    if cur.fetchone()[0]:
+                    cur.execute("SELECT to_regclass('public.c_mapa_tiles') AS tabela")
+                    if cur.fetchone()['tabela']:
                         cur.execute(
                             'SELECT grao, celulas, total_empresas '
                             'FROM c_mapa_tiles WHERE z=%s AND x=%s AND y=%s '
