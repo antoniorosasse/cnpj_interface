@@ -79,6 +79,13 @@ def montar_maps_nome_url(estabelecimento):
 
     nome = (_texto(_campo(estabelecimento, 'nm_fantasia'))
             or _texto(_campo(estabelecimento, 'razao_social')))
+    # Fantasias compostas com "E OU" (ex.: "KATHERINE MALHAS E OU LABOURE
+    # DISTRIBUIDORA") viram dois destinos no Google Maps. Nesses casos o nome
+    # juridico e mais seguro para a busca.
+    if ' E OU ' in f' {nome.upper()} ':
+        razao = _texto(_campo(estabelecimento, 'razao_social'))
+        if razao:
+            nome = razao
     municipio = _municipio(estabelecimento)
     if len(nome) < 3 or not municipio:
         return ''

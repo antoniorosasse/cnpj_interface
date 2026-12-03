@@ -429,6 +429,19 @@ class GoogleMapsNomeUrlTests(SimpleTestCase):
             url, self.BASE + 'KOMPRAO+KOCH+ATACADISTA%2C+TIJUCAS%2C+SC%2C+Brasil'
         )
 
+    def test_fantasia_composta_usa_razao_social(self):
+        """Dois nomes na fantasia viram dois destinos no Maps; usa a razao."""
+        url = montar_maps_nome_url({
+            'nm_fantasia': 'KATHERINE MALHAS E OU LABOURE DISTRIBUIDORA',
+            'razao_social': 'LABOURE MALHARIA E COMERCIO DE BEBIDAS LTDA',
+            'municipio_descricao': 'CURITIBA',
+            'uf': 'PR',
+        })
+        self.assertEqual(
+            url, self.BASE +
+            'LABOURE+MALHARIA+E+COMERCIO+DE+BEBIDAS+LTDA%2C+CURITIBA%2C+PR%2C+Brasil'
+        )
+
     def test_sem_fantasia_usa_razao_social(self):
         """Condor: nm_fantasia vazio, o nome que acha o ponto e a razao social."""
         url = montar_maps_nome_url({
