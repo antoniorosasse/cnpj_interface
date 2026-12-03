@@ -1941,11 +1941,13 @@ def proximidade_mapa_grupos(request):
             )
             grupos = [g for g in grupos
                       if coordenada_em_terra(g['lat'], g['lon'])]
-            grupos_cep = buscar_grupos_cep_sem_endereco(
-                cur, origem['latitude'], origem['longitude'], raio,
-                somente_matrizes=somente_matrizes,
-                situacao=SITUACOES[situacao] if situacao else None,
-            )
+            if raio <= 0.6:
+                if raio <= 0.6:
+                    grupos_cep = buscar_grupos_cep_sem_endereco(
+                        cur, origem['latitude'], origem['longitude'], raio,
+                        somente_matrizes=somente_matrizes,
+                        situacao=SITUACOES[situacao] if situacao else None,
+                    )
     except Exception as e:
         logger.exception('Erro nos grupos do mapa: %s', e)
         return JsonResponse({'erro': 'Não foi possível carregar os grupos agora.'},

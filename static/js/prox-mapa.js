@@ -1574,7 +1574,7 @@
         // afastadas (500 m/1 km) o recorte de enderecos seria grande demais:
         // usa a grade agregada, que responde rapido e continua legivel.
         var consultaGruposVista = consultaGrupos();
-        if (consultaGruposVista.raio > 1.0) {
+        if (consultaGruposVista.raio > 0.8) {
             carregarCelulas(true);
             return;
         }
