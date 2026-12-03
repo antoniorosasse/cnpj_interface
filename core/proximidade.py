@@ -2161,6 +2161,65 @@ def buscar_pontos_mapa_amostra(cur, latitude, longitude, raio_km,
 
 
 
+def buscar_detalhes_grupo_endereco(cur, grid, glat, glon,
+                                     somente_matrizes=True, situacao=None,
+                                     limite=200):
+    """Empresas de uma celula exata do agrupamento do mapa."""
+    params = {'grid': float(grid), 'glat': int(glat), 'glon': int(glon),
+              'limite': limite,
+              'lat_min': (int(glat) - 0.5) * float(grid),
+              'lat_max': (int(glat) + 0.5) * float(grid),
+              'lon_min': (int(glon) - 0.5) * float(grid),
+              'lon_max': (int(glon) + 0.5) * float(grid)}
+    filtros = ["g.precisao IN ('exato', 'rua')"]
+    if somente_matrizes:
+        filtros.append('e.cd_matriz_filial = 1')
+    if situacao:
+        params['situacao'] = situacao
+        filtros.append('e.cd_sit_cadastro = %(situacao)s')
+    cur.execute(f"""
+        SELECT g.cnpj_completo, g.latitude, g.longitude,
+               g.precisao AS geo_precisao,
+               e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv,
+               e.nm_fantasia, e.logradouro, e.numero, e.bairro, e.uf,
+               COALESCE(mg.nome, '') AS municipio_nome,
+               e.ddd_1 || e.tel_1 AS telefone_1, e.email,
+               e.cnae_principal, cn.nm_cnae AS atividade_principal,
+               e.cd_sit_cadastro,
+               CASE e.cd_sit_cadastro
+                   WHEN 1 THEN 'NULA' WHEN 2 THEN 'ATIVA'
+                   WHEN 3 THEN 'SUSPENSA' WHEN 4 THEN 'INAPTA'
+                   WHEN 8 THEN 'BAIXADA' END AS situacao_descricao,
+               e.dt_ini, 0.0::float8 AS km
+          FROM c_estab_geo g
+          JOIN c_estabelecimentos e
+            ON e.cnpj_basico = substr(g.cnpj_completo, 1, 8)
+           AND e.cnpj_ordem = substr(g.cnpj_completo, 9, 4)
+           AND e.cnpj_dv = substr(g.cnpj_completo, 13, 2)
+          LEFT JOIN c_cnaes cn ON cn.cnae = e.cnae_principal
+          LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
+         WHERE g.latitude BETWEEN %(lat_min)s AND %(lat_max)s
+           AND g.longitude BETWEEN %(lon_min)s AND %(lon_max)s
+           AND round(g.latitude / %(grid)s)::bigint = %(glat)s
+           AND round(g.longitude / %(grid)s)::bigint = %(glon)s
+           AND {' AND '.join(filtros)}
+         ORDER BY e.numero, g.cnpj_completo
+         LIMIT %(limite)s
+    """, params)
+    linhas = list(cur.fetchall())
+    if linhas:
+        basicos = sorted({l['cnpj_basico'] for l in linhas})
+        cur.execute('SELECT cnpj_basico, razao_social FROM c_empresas '
+                    'WHERE cnpj_basico = ANY(%s)', [basicos])
+        razoes = {r['cnpj_basico']: r['razao_social'] for r in cur.fetchall()}
+        for linha in linhas:
+            linha['cnpj_completo'] = (linha['cnpj_basico'] + linha['cnpj_ordem']
+                                      + linha['cnpj_dv'])
+            linha['razao_social'] = razoes.get(linha['cnpj_basico'])
+            linha['maps_url'] = montar_maps_url(linha)
+    return linhas
+
+
 def buscar_grupos_cep_sem_endereco(cur, latitude, longitude, raio_km,
                                       somente_matrizes=True, situacao=None,
                                       limite=300):

@@ -45,6 +45,7 @@ from core.proximidade import (
     buscar_pontos_mapa_endereco_todos,
     buscar_grupos_cep_sem_endereco,
     buscar_grupos_mapa_endereco,
+    buscar_detalhes_grupo_endereco,
     buscar_pontos_mapa_amostra_cep,
     buscar_proximos_pontos_cnae,
     buscar_proximos_pontos_sem_cnae,
@@ -1912,6 +1913,58 @@ def proximidade_mapa_celulas(request):
     return JsonResponse(payload)
 
 
+def proximidade_mapa_grupo(request):
+    """Empresas de uma celula do agrupamento do mapa (sob demanda)."""
+    from django.core.cache import cache
+    try:
+        grid = float(request.GET.get('grid') or 0.0002)
+        glat = int(request.GET.get('glat'))
+        glon = int(request.GET.get('glon'))
+    except (TypeError, ValueError):
+        return JsonResponse({'erro': 'parametros'}, status=400)
+    somente_matrizes = request.GET.get('matrizes') == '1'
+    situacao = (request.GET.get('situacao') or '').strip().upper()
+    situacao_codigo = SITUACOES.get(situacao) if situacao else None
+    chave = (f'mapa-grupo:{grid}:{glat}:{glon}:'
+             f'{1 if somente_matrizes else 0}:{situacao_codigo or 0}')
+    payload = cache.get(chave)
+    if payload is not None:
+        return JsonResponse(payload)
+    conn = None
+    try:
+        conn = get_postgres_connection()
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            linhas = buscar_detalhes_grupo_endereco(
+                cur, grid, glat, glon,
+                somente_matrizes=somente_matrizes,
+                situacao=situacao_codigo,
+            )
+    except Exception as e:
+        logger.exception('Erro nos detalhes do grupo: %s', e)
+        return JsonResponse({'erro': 'Não foi possível carregar as empresas.'},
+                            status=503)
+    finally:
+        if conn:
+            conn.close()
+    itens = []
+    for linha in linhas:
+        itens.append({
+            'cnpj': linha['cnpj_completo'],
+            'nome': (linha.get('nm_fantasia') or linha.get('razao_social')
+                     or linha['cnpj_completo'])[:60],
+            'razao': (linha.get('razao_social') or '')[:60],
+            'endereco': _endereco_curto(linha),
+            'url': reverse('core:detalhe', args=[linha['cnpj_completo']]),
+            'km': 0,
+        })
+    payload = {'itens': itens, 'total': len(itens)}
+    try:
+        cache.set(chave, payload, 30 * 24 * 3600)
+    except Exception:
+        pass
+    return JsonResponse(payload)
+
+
 def proximidade_mapa_grupos(request):
     """Grupos de enderecos por celula do zoom, calculados no servidor."""
     origem_txt, raio, somente_matrizes, situacao = _params_proximidade(
@@ -1924,6 +1977,13 @@ def proximidade_mapa_grupos(request):
         grid = 0.0002
     grid = max(0.00001, min(grid, 0.02))
     limite = 1000
+    from django.core.cache import cache
+    from django.utils import timezone
+    chave_cache = (f'mapa-grupos:{timezone.now():%Y-%m}:{origem_txt}:{raio}:'
+                   f'{grid}:{1 if somente_matrizes else 0}:{situacao}')
+    payload_cache = cache.get(chave_cache)
+    if payload_cache is not None:
+        return JsonResponse(payload_cache)
     conn = None
     grupos = []
     grupos_cep = []
@@ -1955,9 +2015,14 @@ def proximidade_mapa_grupos(request):
     finally:
         if conn:
             conn.close()
-    return JsonResponse({'modo': 'grupos', 'grupos': grupos,
-                         'grupos_cep': grupos_cep, 'raio': raio,
-                         'grid': grid, 'limite': limite})
+    payload = {'modo': 'grupos', 'grupos': grupos,
+               'grupos_cep': grupos_cep, 'raio': raio,
+               'grid': grid, 'limite': limite}
+    try:
+        cache.set(chave_cache, payload, 30 * 24 * 3600)
+    except Exception:
+        pass
+    return JsonResponse(payload)
 
 
 def proximidade_mapa_pontos(request):

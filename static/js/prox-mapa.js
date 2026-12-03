@@ -1391,25 +1391,18 @@
         if (grupo.carregando) return;
         grupo.carregando = true;
         var grade = Number(grupo.grid) || gradeDoZoom(mapa.getZoom());
-        var raio = Math.max(0.02, grade * 111.32 * 0.9);
         var p = new URLSearchParams();
-        p.set('origem', Number(grupo.lat).toFixed(6) + ',' +
-            Number(grupo.lon).toFixed(6));
-        p.set('raio', raio.toFixed(3));
-        p.set('limite', '500');
+        p.set('grid', String(grade));
+        p.set('glat', String(grupo.glat));
+        p.set('glon', String(grupo.glon));
         if (el.getAttribute('data-matrizes') === '1') p.set('matrizes', '1');
         var sit = el.getAttribute('data-situacao');
         if (sit) p.set('situacao', sit);
-        fetch('/proximidade/mapa/pontos/?' + p.toString(), {
+        fetch('/proximidade/mapa/grupo/?' + p.toString(), {
             headers: { 'Accept': 'application/json' },
             credentials: 'same-origin'
         }).then(function (r) { return r.json(); }).then(function (payload) {
-            var pontos = (payload && payload.pontos) || [];
-            grupo.itens = pontos.filter(function (item) {
-                return Math.round(Number(item.lat) / grade) === Number(grupo.glat)
-                    && Math.round(Number(item.lon) / grade) === Number(grupo.glon);
-            });
-            if (!grupo.itens.length) grupo.itens = pontos;
+            grupo.itens = (payload && payload.itens) || [];
             itensPorGrupo[indice] = grupo;
             if (abrirPainel) {
                 mostrarPainelItens(grupo.itens, 0,
