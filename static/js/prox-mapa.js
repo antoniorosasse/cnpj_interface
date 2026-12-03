@@ -1647,13 +1647,10 @@
         }
         // Escalas mais afastadas (1 km/500 m/300 m) usam SEMPRE a grade
         // agregada de c_mapa_cnae. Nao tentamos agrupar enderecos no request.
-        if (mapa.getZoom() <= 15) {
+        // Tiles agregados apenas em 1 km / 500 m. Em 300 m (z15) e mais
+        // perto mostramos os grupos de endereco, que sao clicaveis.
+        if (mapa.getZoom() <= 14) {
             carregarTilesAlta();
-            return;
-        }
-        var consultaGruposVista = consultaGrupos();
-        if (consultaGruposVista.raio > 0.8) {
-            carregarCelulas(true);
             return;
         }
         carregarGruposZoom();
