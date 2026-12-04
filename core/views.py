@@ -1481,6 +1481,7 @@ def proximidade(request):
                 'lat': float(origem['latitude']),
                 'lon': float(origem['longitude']),
                 'rotulo': origem['rotulo'],
+                'cnpj': origem.get('cnpj'),
             },
             'raio': raio,
             'pontos': pontos,

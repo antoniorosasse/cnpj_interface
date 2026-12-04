@@ -296,7 +296,7 @@
     // vez de circulo: as empresas da pagina quase sempre caem no mesmo CEP do
     // ponto de partida (medido: 1-2 coordenadas nas 20 linhas), e um circulo de
     // 8 px esconderia as bolhas embaixo dele.
-    L.marker(origem, {
+    var pinoOrigem = L.marker(origem, {
         icon: L.divIcon({
             className: 'prox-mapa__pin',
             html: '<i class="bi bi-geo-alt-fill" aria-hidden="true"></i>',
@@ -308,6 +308,14 @@
         'Ponto de partida: ' + esc(dados.origem.rotulo || ''),
         { direction: 'top', offset: [0, -22] }
     );
+    if (dados.origem.cnpj) {
+        var urlOrigem = '/empresa/' + encodeURIComponent(dados.origem.cnpj) + '/';
+        pinoOrigem.bindPopup(
+            '<div class="prox-mapa__popup"><strong>' +
+            esc(dados.origem.rotulo || 'Empresa de partida') + '</strong>' +
+            '<a class="btn btn-sm btn-primary prox-mapa__popup-link" href="' +
+            urlOrigem + '">Abrir ficha</a></div>');
+    }
 
     // ---------------------------------------------------------- pontos
     // Funcao reutilizada pela pagina (20 resultados) e pelo botao "mostrar

@@ -539,7 +539,7 @@ def resolver_origem(cur, texto):
             longitude = _float(linha['longitude'])
         if latitude is not None and longitude is not None:
             return {'latitude': latitude, 'longitude': longitude,
-                    'rotulo': rotulo_cnpj}, None
+                    'rotulo': rotulo_cnpj, 'cnpj': digitos}, None
         latitude = _float(linha['mun_latitude'])
         longitude = _float(linha['mun_longitude'])
         if latitude is not None and longitude is not None:
