@@ -2027,20 +2027,30 @@ def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
                                     faixas_cnae=None, cnaes=None, uf=None,
                                     origem_lat=None, origem_lon=None,
                                     raio_busca=None, limite=300):
-    """Empresas de uma celula do mapa filtrado, usando endereco quando existe."""
+    """Empresas de uma celula do mapa filtrado, usando endereco quando existe.
+
+    A bbox da tabela de pontos e usada apenas para achar candidatos baratos;
+    a coordenada final prefere c_estab_geo (CNEFE) e cai no ponto da tabela
+    quando nao ha endereco.
+    """
     faixas = [(int(a), int(b)) for a, b in (faixas_cnae or [])]
     lista_cnaes = sorted({int(c) for c in (cnaes or []) if c is not None})
+    centro_lat = int(glat) * float(grid)
+    centro_lon = int(glon) * float(grid)
+    margem = 0.2
     params = {'grid': float(grid), 'glat': int(glat), 'glon': int(glon),
-              'limite': max(1, min(int(limite), 500))}
-    filtros = []
+              'limite': max(1, min(int(limite), 500)),
+              'p_lat_min': centro_lat - margem, 'p_lat_max': centro_lat + margem,
+              'p_lon_min': centro_lon - margem, 'p_lon_max': centro_lon + margem}
+    filtros_p = []
     if situacao is not None:
         params['situacao'] = situacao
-        filtros.append('p.cd_sit_cadastro = %(situacao)s')
+        filtros_p.append('p.cd_sit_cadastro = %(situacao)s')
     if matrizes:
-        filtros.append('p.cd_matriz_filial = 1')
+        filtros_p.append('p.cd_matriz_filial = 1')
     if uf:
         params['uf'] = str(uf).strip().upper()[:2]
-        filtros.append('p.uf = %(uf)s')
+        filtros_p.append('p.uf = %(uf)s')
     partes = []
     for i, (a, b) in enumerate(faixas):
         params[f'a{i}'] = a
@@ -2050,11 +2060,13 @@ def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
         params['cnaes'] = lista_cnaes
         partes.append('p.cnae_subclasse = ANY(%(cnaes)s)')
     if partes:
-        filtros.append('(' + ' OR '.join(partes) + ')')
+        filtros_p.append('(' + ' OR '.join(partes) + ')')
+    filtros_p.append('p.latitude BETWEEN %(p_lat_min)s AND %(p_lat_max)s '
+                     'AND p.longitude BETWEEN %(p_lon_min)s AND %(p_lon_max)s')
     coord = 'COALESCE(g.latitude, p.latitude)'
     lon = 'COALESCE(g.longitude, p.longitude)'
-    filtros.append(f'round({coord} / %(grid)s)::bigint = %(glat)s')
-    filtros.append(f'round({lon} / %(grid)s)::bigint = %(glon)s')
+    filtros = [f'round({coord} / %(grid)s)::bigint = %(glat)s',
+               f'round({lon} / %(grid)s)::bigint = %(glon)s']
     if origem_lat is not None and origem_lon is not None and raio_busca:
         params.update({'origem_lat': float(origem_lat),
                        'origem_lon': float(origem_lon),
@@ -2066,9 +2078,10 @@ def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
             ' * cos(radians(COALESCE(g.latitude, p.latitude)))'
             ' * power(sin(radians((COALESCE(g.longitude, p.longitude) - %(origem_lon)s) / 2)), 2)'
             ')) <= %(raio_busca)s')
+    where_p = ' AND '.join(filtros_p)
     where = ' AND '.join(filtros)
     cur.execute(f"""
-        WITH sel AS MATERIALIZED (
+        WITH cand AS MATERIALIZED (
             SELECT p.cnpj_completo,
                    {coord} AS latitude,
                    {lon} AS longitude,
@@ -2076,7 +2089,11 @@ def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
               FROM c_mapa_pontos_cnae p
               LEFT JOIN c_estab_geo g
                 ON g.cnpj_completo = p.cnpj_completo::text
-             WHERE {where}
+             WHERE {where_p}
+        ), sel AS MATERIALIZED (
+            SELECT c.cnpj_completo, c.latitude, c.longitude, c.geo_precisao
+              FROM cand c
+             WHERE {where.replace(coord, 'c.latitude').replace(lon, 'c.longitude')}
              LIMIT %(limite)s
         )
         SELECT s.cnpj_completo, s.latitude, s.longitude,

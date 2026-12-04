@@ -1273,6 +1273,12 @@
     }
 
     function carregarDetalhesGrupoFiltrado(grupo) {
+        if (grupo.itens) {
+            mostrarPainelItens(grupo.itens, 0, '/proximidade/?' +
+                parametrosFiltrados().toString(), false);
+            return;
+        }
+        mostrarCarregando();
         var p = parametrosFiltrados();
         p.set('grid', String(grupo.grid));
         p.set('glat', String(grupo.glat));
@@ -1281,14 +1287,17 @@
             headers: { 'Accept': 'application/json' },
             credentials: 'same-origin'
         }).then(function (r) { return r.json(); }).then(function (payload) {
+            esconderCarregando();
             var itens = (payload && payload.pontos) || [];
             if (!itens.length) {
                 aviso('Não foi possível abrir as empresas deste grupo.');
                 return;
             }
+            grupo.itens = itens;
             mostrarPainelItens(itens, 0, '/proximidade/?' +
                 parametrosFiltrados().toString(), false);
         }).catch(function () {
+            esconderCarregando();
             aviso('Não foi possível abrir as empresas deste grupo.');
         });
     }

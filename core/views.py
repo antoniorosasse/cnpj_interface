@@ -1,5 +1,6 @@
 # /home/neto/cnpj_interface/core/views.py
 from functools import lru_cache
+import hashlib
 from typing import Any
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -2292,6 +2293,11 @@ def _pontos_mapa(linhas):
 
 def proximidade_mapa_grupo_filtrado(request):
     """Empresas de uma celula do mapa filtrado (para o painel lateral)."""
+    chave_cache = 'mapa-grupo-filtrado:v1:' + hashlib.md5(
+        request.GET.urlencode().encode('utf-8')).hexdigest()
+    payload_cache = cache.get(chave_cache)
+    if payload_cache is not None:
+        return JsonResponse(payload_cache)
     try:
         grid = float(request.GET.get('grid') or 0.0005)
         glat = int(request.GET.get('glat'))
@@ -2331,7 +2337,12 @@ def proximidade_mapa_grupo_filtrado(request):
     finally:
         if conn:
             conn.close()
-    return JsonResponse({'pontos': _pontos_mapa(linhas), 'total': len(linhas)})
+    payload = {'pontos': _pontos_mapa(linhas), 'total': len(linhas)}
+    try:
+        cache.set(chave_cache, payload, 30 * 24 * 3600)
+    except Exception:
+        pass
+    return JsonResponse(payload)
 
 
 def proximidade_mapa_grupos_filtrado(request):
