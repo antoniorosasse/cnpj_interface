@@ -485,6 +485,8 @@ def resolver_origem(cur, texto):
     Devolve (origem, erro): origem = {'latitude', 'longitude', 'rotulo'}.
     """
     texto = (texto or '').strip()
+    # O chat pode mandar "CEP 89201-000"; a origem aceita o prefixo.
+    texto = re.sub(r'^\s*cep\s*[:\-]?\s*', '', texto, flags=re.IGNORECASE).strip()
     if not texto:
         return None, 'Informe um CNPJ, CEP, cidade ou coordenada.'
 

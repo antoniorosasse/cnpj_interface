@@ -964,6 +964,13 @@ class ProximidadeOrigemTests(SimpleTestCase):
         self.assertIn('Joinville/SC', origem['rotulo'])
         self.assertIn('89201000', cur.executados[0][1]['cep'])
 
+    def test_cep_com_prefixo_do_chat(self):
+        cur = self.CursorFake({'cep': '89201000', 'latitude': -26.28, 'longitude': -48.81,
+                              'nome_municipio': 'Joinville', 'uf': 'SC'})
+        origem, erro = resolver_origem(cur, 'CEP 89201-000')
+        self.assertIsNone(erro)
+        self.assertIn('Joinville/SC', origem['rotulo'])
+
     def test_cep_sem_coordenada_orienta_usar_cidade(self):
         origem, erro = resolver_origem(self.CursorFake(None), '89201-000')
         self.assertIsNone(origem)
