@@ -2024,7 +2024,6 @@ def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
             SELECT p.cnpj_completo, p.latitude, p.longitude
               FROM c_mapa_pontos_cnae p
              WHERE {where}
-             ORDER BY md5(p.cnpj_completo)
              LIMIT %(limite)s
         )
         SELECT e.cnpj_basico || e.cnpj_ordem || e.cnpj_dv AS cnpj_completo,
@@ -2052,7 +2051,7 @@ def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
           JOIN c_empresas emp ON emp.cnpj_basico = e.cnpj_basico
           LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
           LEFT JOIN c_cnaes cn ON cn.cnae = e.cnae_principal
-          LEFT JOIN c_estab_geo g ON g.cnpj_completo = p.cnpj_completo
+          LEFT JOIN c_estab_geo g ON g.cnpj_completo = p.cnpj_completo::text
     """, params)
     linhas = list(cur.fetchall())
     if linhas:

@@ -1207,10 +1207,14 @@
         if (mapa.getZoom() < ZOOM_PONTOS) return;
         if (!window.fetch) return;
         var b = mapa.getBounds();
+        // Margem de 25% na caixa: ao arrastar perto da borda o grupo nao
+        // pisca por sair/entrar da consulta a cada movimento.
+        var dLat = (b.getNorth() - b.getSouth()) * 0.25;
+        var dLon = (b.getEast() - b.getWest()) * 0.25;
         var p = parametrosFiltrados();
         p.set('bbox', [
-            b.getSouth().toFixed(5), b.getNorth().toFixed(5),
-            b.getWest().toFixed(5), b.getEast().toFixed(5)
+            (b.getSouth() - dLat).toFixed(5), (b.getNorth() + dLat).toFixed(5),
+            (b.getWest() - dLon).toFixed(5), (b.getEast() + dLon).toFixed(5)
         ].join(','));
         p.set('limite', '1500');
         var chave = p.toString();
