@@ -2238,13 +2238,17 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
               {joins_sql}
              WHERE {where_p}
         )
-        SELECT round(latitude / %(grid)s)::bigint AS glat,
-               round(longitude / %(grid)s)::bigint AS glon,
-               avg(latitude) AS lat, avg(longitude) AS lon,
-               count(*)::bigint AS n
-          FROM cand
-         WHERE {where.replace(coord_sql, 'latitude').replace(lon_sql, 'longitude')}
-         GROUP BY 1, 2
+        , agrupado AS (
+            SELECT round(latitude / %(grid)s)::bigint AS glat,
+                   round(longitude / %(grid)s)::bigint AS glon,
+                   avg(latitude) AS lat, avg(longitude) AS lon,
+                   count(*)::bigint AS n
+              FROM cand
+             WHERE {where.replace(coord_sql, 'latitude').replace(lon_sql, 'longitude')}
+             GROUP BY 1, 2
+        )
+        SELECT glat, glon, lat, lon, n
+          FROM agrupado
          -- Amostra espacial deterministica: nao escolhe so as celulas mais
          -- densas (o que amontoava os circulos no centro da cidade).
          ORDER BY md5(glat::text || ':' || glon::text)
