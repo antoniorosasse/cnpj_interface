@@ -20,7 +20,7 @@ import json
 import re
 import logging
 
-from django.contrib.auth.decorators import login_required
+from django.contrib.auth import get_user_model
 from django.http import JsonResponse, Http404
 from django.shortcuts import render, get_object_or_404, redirect
 from django.views.decorators.http import require_POST
@@ -52,15 +52,39 @@ SESSION_CONVERSA_ID = 'chat_conversa_id'
 
 # Quantas mensagens (turnos) enviar como contexto pro LLM
 MAX_CONTEXTO = 10
+# Prefixo dos usuarios tecnicos que representam visitantes anonimos.
+# Eles nao tem senha, nao logam e existem so para a conversa ter dono
+# (a FK de Conversa.usuario). O contador de uso continua vendo o visitante
+# anonimo pelo cookie, nao este usuario tecnico.
+PREFIXO_VISITANTE = 'visitante_'
 
 
-def _conversa_atual(request):
-    """Retorna a Conversa atual do usuario (ou None)."""
+def _usuario_chat(request):
+    """Dono tecnico da conversa: o usuario logado ou um visitante da sessao."""
+    user = getattr(request, 'user', None)
+    if user is not None and user.is_authenticated:
+        return user
+    if not request.session.session_key:
+        request.session.save()
+    username = PREFIXO_VISITANTE + request.session.session_key[:40]
+    Usuario = get_user_model()
+    visitante, criado = Usuario.objects.get_or_create(
+        username=username, defaults={'is_active': False})
+    if criado:
+        visitante.set_unusable_password()
+        visitante.save(update_fields=['password'])
+    return visitante
+
+
+def _conversa_atual(request, usuario=None):
+    """Retorna a Conversa atual do usuario/visitante (ou None)."""
+    if usuario is None:
+        usuario = _usuario_chat(request)
     cid = request.session.get(SESSION_CONVERSA_ID)
     if not cid:
         return None
 
-    conversa = repo.buscar_conversa(cid, user=request.user)
+    conversa = repo.buscar_conversa(cid, user=usuario)
     if conversa is None:
         # Conversa foi apagada (ou pertence a outro user)
         request.session.pop(SESSION_CONVERSA_ID, None)
@@ -285,16 +309,16 @@ def _resposta_proximidade(cid, pergunta, consulta):
     })
 
 
-@login_required
 def chat_view(request):
     """Renderiza a pagina do chat (com a conversa atual ou nova)."""
+    usuario = _usuario_chat(request)
     # Limpa conversas vazias antigas deste usuario (housekeeping leve)
     cid_atual = request.session.get(SESSION_CONVERSA_ID)
-    for c in repo.listar_conversas_vazias(user=request.user):
+    for c in repo.listar_conversas_vazias(user=usuario):
         if c['id'] != cid_atual:
-            repo.deletar_conversa(c['id'], user=request.user)
+            repo.deletar_conversa(c['id'], user=usuario)
 
-    conversa = _conversa_atual(request)
+    conversa = _conversa_atual(request, usuario)
 
     # Se nao tem conversa valida, tenta reusar a mais recente que
     # tenha mensagens. So cria uma nova vazia se nao existir nenhuma
@@ -303,22 +327,22 @@ def chat_view(request):
     # foi apagada.
     if conversa is None:
         conversas_com_msg = [
-            c for c in repo.listar_conversas(user=request.user)
+            c for c in repo.listar_conversas(user=usuario)
             if c['total_mensagens'] > 0
         ]
         if conversas_com_msg:
             cid_reuso = conversas_com_msg[0]['id']
             request.session[SESSION_CONVERSA_ID] = cid_reuso
-            conversa = repo.buscar_conversa(cid_reuso, user=request.user)
+            conversa = repo.buscar_conversa(cid_reuso, user=usuario)
 
         # Fallback: nenhuma conversa com mensagens, cria nova
         if conversa is None:
-            novo_id = repo.criar_conversa(user=request.user)
+            novo_id = repo.criar_conversa(user=usuario)
             request.session[SESSION_CONVERSA_ID] = novo_id
-            conversa = repo.buscar_conversa(novo_id, user=request.user)
+            conversa = repo.buscar_conversa(novo_id, user=usuario)
 
     # Lista de todas as conversas do usuario (pra sidebar)
-    conversas = repo.listar_conversas(user=request.user)
+    conversas = repo.listar_conversas(user=usuario)
 
     # Mensagens da conversa atual, serializadas pro JS
     cid = _conversa_id(conversa)
@@ -407,7 +431,6 @@ def chat_view(request):
     })
 
 
-@login_required
 @require_POST
 def chat_api_view(request):
     """
@@ -435,6 +458,8 @@ def chat_api_view(request):
                      'créditos para continuar.'),
         }, status=429)
 
+    usuario = _usuario_chat(request)
+
     pergunta = (body.get('pergunta') or '').strip()
     if not pergunta:
         return JsonResponse(
@@ -455,11 +480,11 @@ def chat_api_view(request):
         logger.exception('Falha ao registrar log de pergunta')
 
     # --- conversa atual (ou cria) ---
-    conversa = _conversa_atual(request)
+    conversa = _conversa_atual(request, usuario)
     if conversa is None:
-        novo_id = repo.criar_conversa(user=request.user)
+        novo_id = repo.criar_conversa(user=usuario)
         request.session[SESSION_CONVERSA_ID] = novo_id
-        conversa = repo.buscar_conversa(novo_id, user=request.user)
+        conversa = repo.buscar_conversa(novo_id, user=usuario)
 
     cid = _conversa_id(conversa)
 
@@ -718,26 +743,25 @@ def chat_api_view(request):
     return JsonResponse(resposta)
 
 
-@login_required
 def chat_historico_view(request):
-    """Lista todas as conversas do usuario."""
-    conversas = repo.listar_conversas(user=request.user, limite=200)
+    """Lista todas as conversas do usuario/visitante."""
+    usuario = _usuario_chat(request)
+    conversas = repo.listar_conversas(user=usuario, limite=200)
     return render(request, 'chat/historico.html', {
         'conversas': conversas,
     })
 
 
-@login_required
 def chat_conversa_view(request, conversa_id):
     """Abre uma conversa especifica (troca a conversa atual)."""
-    conversa = repo.buscar_conversa(conversa_id, user=request.user)
+    usuario = _usuario_chat(request)
+    conversa = repo.buscar_conversa(conversa_id, user=usuario)
     if conversa is None:
         raise Http404('Conversa nao encontrada')
     request.session[SESSION_CONVERSA_ID] = _conversa_id(conversa)
     return redirect('chat:chat')
 
 
-@login_required
 @require_POST
 def chat_nova_view(request):
     """
@@ -746,7 +770,8 @@ def chat_nova_view(request):
     Se a conversa atual ja estiver vazia (sem mensagens), reusa ela
     em vez de criar outra (evita conversas vazias duplicadas).
     """
-    atual = _conversa_atual(request)
+    usuario = _usuario_chat(request)
+    atual = _conversa_atual(request, usuario)
 
     if atual is not None:
         cid = _conversa_id(atual)
@@ -754,12 +779,11 @@ def chat_nova_view(request):
             # Ja esta numa conversa vazia: nao cria outra
             return redirect('chat:chat')
 
-    novo_id = repo.criar_conversa(user=request.user)
+    novo_id = repo.criar_conversa(user=usuario)
     request.session[SESSION_CONVERSA_ID] = novo_id
     return redirect('chat:chat')
 
 
-@login_required
 @require_POST
 def chat_limpar_view(request):
     """(Legado) Limpa o id da conversa atual da sessao."""
@@ -767,20 +791,20 @@ def chat_limpar_view(request):
     return JsonResponse({'ok': True})
 
 
-@login_required
 @require_POST
 def chat_deletar_view(request, conversa_id):
     """
-    Deleta uma conversa do usuario.
+    Deleta uma conversa do usuario/visitante.
     Se for a conversa atual, limpa a sessao e redireciona.
     """
-    conversa = repo.buscar_conversa(conversa_id, user=request.user)
+    usuario = _usuario_chat(request)
+    conversa = repo.buscar_conversa(conversa_id, user=usuario)
     if conversa is None:
         raise Http404('Conversa nao encontrada')
 
     era_atual = (request.session.get(SESSION_CONVERSA_ID) == _conversa_id(conversa))
 
-    repo.deletar_conversa(conversa_id, user=request.user)
+    repo.deletar_conversa(conversa_id, user=usuario)
 
     if era_atual:
         request.session.pop(SESSION_CONVERSA_ID, None)

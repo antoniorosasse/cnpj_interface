@@ -152,6 +152,9 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    # Grava o cookie do visitante anonimo em qualquer resposta (inclusive
+    # JsonResponse da API do chat).
+    'exportacao.middleware.CookieVisitanteMiddleware',
 ]
 
 # Cache de páginas (opcional)
