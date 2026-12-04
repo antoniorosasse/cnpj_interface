@@ -593,13 +593,14 @@
     function dentroRaioBusca(lat, lon) {
         if (!dados.origem || dados.origem.lat === undefined || !dados.raio) return true;
         return distanciaKm(Number(dados.origem.lat), Number(dados.origem.lon),
-                           lat, lon) <= Number(dados.raio) + 0.05;
+                           lat, lon) <= Number(dados.raio);
     }
 
     function desenharPontos(pontos) {
         camadaPagina.clearLayers();
         gruposPagina = [];
-        pontosMapaAtuais = pontos || [];
+        var pontosVisiveisParaBusca = [];
+        var visiveis = 0;
         var grupos = {};
         var filtrado = el.getAttribute('data-filtrado') === '1';
         if (filtrado) {
@@ -616,18 +617,23 @@
             var lat = coord.lat;
             var lon = coord.lon;
             if (!isFinite(lat) || !isFinite(lon)) return;
-            if (!filtrado && !dentroRaioBusca(lat, lon)) return;
+            // Vale para os dois modos: nenhum ponto fora do raio pesquisado.
+            if (!dentroRaioBusca(lat, lon)) return;
+            visiveis += 1;
             var chave = filtrado
                 ? (Math.round(lat / grade) + ',' + Math.round(lon / grade))
                 : (lat.toFixed(5) + ',' + lon.toFixed(5));
             if (!grupos[chave]) {
                 grupos[chave] = { lat: lat, lon: lon, km: Number(ponto.km) || 0, itens: [] };
             }
-            grupos[chave].itens.push(Object.assign({}, ponto, {
-                precisao: coord.precisao
-            }));
+            var itemVisivel = Object.assign({}, ponto, { precisao: coord.precisao });
+            grupos[chave].itens.push(itemVisivel);
+            pontosVisiveisParaBusca.push(itemVisivel);
             grupos[chave].km = Math.min(grupos[chave].km, Number(ponto.km) || 0);
         });
+
+        pontosMapaAtuais = pontosVisiveisParaBusca;
+        pontosFiltradosAtuais = pontosVisiveisParaBusca;
 
         Object.keys(grupos).forEach(function (chave) {
             var grupo = grupos[chave];
@@ -708,6 +714,7 @@
             camadaPagina.addLayer(marca);
         });
         camadaPagina.addTo(mapa);
+        return visiveis;
     }
 
     desenharPontos(dados.pontos || []);
@@ -1268,8 +1275,8 @@
             }
             if (mapa.hasLayer(camadaCelulas)) mapa.removeLayer(camadaCelulas);
             camadaCelulas.clearLayers();
-            desenharPontos(payload.pontos || []);
-            aviso(fmt(payload.exibidas) + ' empresas na área visível');
+            var visiveisRaio = desenharPontos(payload.pontos || []);
+            aviso(fmt(visiveisRaio) + ' empresas na área visível');
         }).catch(function () {
             esconderCarregando();
             if (tokenAtual !== tokenPontos) return;
