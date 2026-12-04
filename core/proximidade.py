@@ -150,6 +150,21 @@ def sem_acento(texto):
     return re.sub(r'\s+', ' ', limpo).strip().upper()
 
 
+# Abreviacoes comuns de tipo de logradouro que o cliente digita no chat/mapa.
+ABREVIACOES_LOGRADOURO = {
+    'AV': 'AVENIDA', 'AVE': 'AVENIDA', 'R': 'RUA', 'AL': 'ALAMEDA',
+    'TV': 'TRAVESSA', 'EST': 'ESTRADA', 'ROD': 'RODOVIA', 'PC': 'PRACA',
+    'PCA': 'PRACA', 'LGO': 'LARGO', 'VL': 'VILA', 'JD': 'JARDIM',
+}
+
+
+def normalizar_logradouro_busca(texto):
+    """Normaliza 'Av. Paulista' -> 'AVENIDA PAULISTA' para o LIKE do banco."""
+    termo = re.sub(r'[^A-Z0-9 ]+', ' ', sem_acento(texto))
+    tokens = [ABREVIACOES_LOGRADOURO.get(t, t) for t in termo.split()]
+    return ' '.join(tokens).strip()
+
+
 SQL_CIDADE_EXATA = f"""
     SELECT cd_municipio, cd_ibge, nome, uf, latitude, longitude, n_ceps
       FROM c_municipios_geo
@@ -385,10 +400,23 @@ def _origem_endereco(cur, texto):
 
     caixa = caixa_geografica(cidade['latitude'], cidade['longitude'],
                              RAIO_BUSCA_LOGRADOURO_KM)
-    termos = [sem_acento(logradouro)]
-    sem_tipo = _remover_tipo_logradouro(termos[0])
+    normalizado = normalizar_logradouro_busca(logradouro)
+    termos = [normalizado]
+    # Variante sem tipo para bases que guardam o nome sem "RUA/AVENIDA".
+    sem_tipo = _remover_tipo_logradouro(normalizado)
     if sem_tipo:
         termos.append(sem_tipo)
+    # Variante abreviada (banco pode ter "AV PAULISTA" em vez de "AVENIDA").
+    abreviado = re.sub(
+        r'^(AVENIDA|RUA|ALAMEDA|TRAVESSA|ESTRADA|RODOVIA|PRACA|LARGO)\s+',
+        lambda m: {'AVENIDA': 'AV', 'RUA': 'R', 'ALAMEDA': 'AL',
+                   'TRAVESSA': 'TV', 'ESTRADA': 'EST',
+                   'RODOVIA': 'ROD', 'PRACA': 'PC',
+                   'LARGO': 'LGO'}.get(m.group(1), m.group(1)) + ' ',
+        normalizado)
+    if abreviado != normalizado:
+        termos.append(abreviado)
+    termos = list(dict.fromkeys(t for t in termos if t))
 
     # So procura dentro do municipio informado: cair para a UF inteira trazia
     # homonimo de outra cidade (ex.: "Rua das Palmeiras, Joinville/SC" virava

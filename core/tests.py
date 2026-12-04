@@ -47,6 +47,7 @@ from core.proximidade import (
     hist_de_texto,
     hist_para_texto,
     resolver_origem,
+    normalizar_logradouro_busca,
     sem_acento,
     sql_sem_acento,
     token_cursor,
@@ -1170,7 +1171,7 @@ class ProximidadeEnderecoTests(SimpleTestCase):
         self.assertIsNone(origem)
         self.assertIn('logradouro', erro)
         termos = [p['termo'] for _s, p in cur.executados if p and 'termo' in p]
-        self.assertEqual(termos, ['%AVENIDA BRASIL%'])
+        self.assertEqual(termos, ['%AVENIDA BRASIL%', '%AV BRASIL%'])
 
 
 class ProximidadePaginacaoTests(SimpleTestCase):
@@ -2808,3 +2809,11 @@ class ConsultasListaTests(SimpleTestCase):
             SQL_LISTA_RAZAO_SOCIAL.replace('INNER JOIN c_empresas', 'JOIN c_empresas'),
             SQL_LISTA_CNPJ.replace('LEFT JOIN c_empresas', 'JOIN c_empresas'),
         )
+
+
+class NormalizarLogradouroBuscaTests(SimpleTestCase):
+    def test_abreviacao_av_vira_avenida(self):
+        self.assertEqual(normalizar_logradouro_busca('Av. Paulista'),
+                         'AVENIDA PAULISTA')
+        self.assertEqual(normalizar_logradouro_busca('R. do Príncipe'),
+                         'RUA DO PRINCIPE')
