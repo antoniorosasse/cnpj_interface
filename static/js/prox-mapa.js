@@ -319,6 +319,7 @@
     var celulasPedidas = false;
     var ultimaChaveCelulas = '';
     var tokenCelulas = 0;
+    var retryFiltradoTimer = null;
     var tokenPontos = 0;
 
     function coordenadaDe(ponto) {
@@ -1184,7 +1185,16 @@
         }).then(function (r) { return r.json(); }).then(function (payload) {
             esconderCarregando();
             if (tokenAtual !== tokenCelulas) {
-                if (mapa.getZoom() < ZOOM_PONTOS) carregarCelulasFiltradas();
+                // Uma unica nova tentativa, e so se a vista realmente mudou.
+                // Reagendar sempre criava loop de requisicoes iguais.
+                var atual = consultaCelulasFiltradas();
+                if (atual.chave !== consulta.chave && !retryFiltradoTimer
+                        && mapa.getZoom() < ZOOM_PONTOS) {
+                    retryFiltradoTimer = window.setTimeout(function () {
+                        retryFiltradoTimer = null;
+                        carregarCelulasFiltradas();
+                    }, 400);
+                }
                 return;
             }
             if (!alta && mapa.getZoom() >= ZOOM_PONTOS) return;
@@ -1228,9 +1238,27 @@
         }).then(function (r) { return r.json(); }).then(function (payload) {
             esconderCarregando();
             if (tokenAtual !== tokenPontos) {
-                // Chegou uma resposta de uma vista anterior. Pede a vista atual
-                // de novo; sem isso o grupo pode desaparecer ao mudar o zoom.
-                if (mapa.getZoom() >= ZOOM_PONTOS) carregarPontosFiltradosViewport();
+                // Resposta de vista anterior: so tenta de novo se a vista
+                // realmente mudou; nunca em loop na mesma chave.
+                if (mapa.getZoom() >= ZOOM_PONTOS && !retryFiltradoTimer) {
+                    var bAtual = mapa.getBounds();
+                    var pAtual = parametrosFiltrados();
+                    var dLatAtual = (bAtual.getNorth() - bAtual.getSouth()) * 0.25;
+                    var dLonAtual = (bAtual.getEast() - bAtual.getWest()) * 0.25;
+                    pAtual.set('bbox', [
+                        (bAtual.getSouth() - dLatAtual).toFixed(5),
+                        (bAtual.getNorth() + dLatAtual).toFixed(5),
+                        (bAtual.getWest() - dLonAtual).toFixed(5),
+                        (bAtual.getEast() + dLonAtual).toFixed(5)
+                    ].join(','));
+                    pAtual.set('limite', '1500');
+                    if (pAtual.toString() !== chave) {
+                        retryFiltradoTimer = window.setTimeout(function () {
+                            retryFiltradoTimer = null;
+                            carregarPontosFiltradosViewport();
+                        }, 400);
+                    }
+                }
                 return;
             }
             if (mapa.getZoom() < ZOOM_PONTOS) return;

@@ -127,6 +127,7 @@ def _caminho_cache_local():
     return None
 
 
+@lru_cache(maxsize=1)
 def _get_modelo():
     """
     Carrega o modelo uma vez (singleton).

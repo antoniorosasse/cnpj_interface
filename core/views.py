@@ -1,4 +1,5 @@
 # /home/neto/cnpj_interface/core/views.py
+from functools import lru_cache
 from typing import Any
 import psycopg2
 from psycopg2.extras import RealDictCursor
@@ -114,6 +115,7 @@ def consultar_com_salto(cur, conn, sql, params, offset, log=None):
         return cur.fetchall(), True
 
 
+@lru_cache(maxsize=128)
 def _resolver_atividade_fallback_pagina(atividade):
     """KB/codigo nao resolveram: aplica o mesmo ILIKE+veter do SQL."""
     from core.cnae_atividade import resolver_atividade
