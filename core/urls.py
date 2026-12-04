@@ -52,6 +52,9 @@ urlpatterns = [
     path('proximidade/mapa/grupos-filtrado/',
          views.proximidade_mapa_grupos_filtrado,
          name='proximidade_mapa_grupos_filtrado'),
+    path('proximidade/mapa/grupo-filtrado/',
+         views.proximidade_mapa_grupo_filtrado,
+         name='proximidade_mapa_grupo_filtrado'),
     path('proximidade/mapa/grupo/', views.proximidade_mapa_grupo,
          name='proximidade_mapa_grupo'),
 

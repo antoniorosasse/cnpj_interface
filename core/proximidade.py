@@ -2022,22 +2022,16 @@ def buscar_proximos_pontos_sem_cnae(cur, latitude, longitude, raio_km,
     return linhas, tem_mais, total
 
 
-def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
-                                grid, situacao=None, matrizes=False,
-                                faixas_cnae=None, cnaes=None, uf=None,
-                                origem_lat=None, origem_lon=None,
-                                raio_busca=None, limite=1000):
-    """Grupos pre-agregados dos filtros na area visivel do mapa.
-
-    Usa c_mapa_pontos_cnae (uma linha por estabelecimento) e devolve apenas
-    celulas com contagem; evita o corte de 1.500 pontos e mantem os grupos
-    estaveis ao arrastar o mapa em cidades densas.
-    """
+def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
+                                    situacao=None, matrizes=False,
+                                    faixas_cnae=None, cnaes=None, uf=None,
+                                    origem_lat=None, origem_lon=None,
+                                    raio_busca=None, limite=300):
+    """Empresas de uma celula do mapa filtrado, usando endereco quando existe."""
     faixas = [(int(a), int(b)) for a, b in (faixas_cnae or [])]
     lista_cnaes = sorted({int(c) for c in (cnaes or []) if c is not None})
-    params = {'lat_min': lat_min, 'lat_max': lat_max,
-              'lon_min': lon_min, 'lon_max': lon_max,
-              'grid': float(grid), 'limite': max(1, min(int(limite), 3000))}
+    params = {'grid': float(grid), 'glat': int(glat), 'glon': int(glon),
+              'limite': max(1, min(int(limite), 500))}
     filtros = []
     if situacao is not None:
         params['situacao'] = situacao
@@ -2057,26 +2051,148 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
         partes.append('p.cnae_subclasse = ANY(%(cnaes)s)')
     if partes:
         filtros.append('(' + ' OR '.join(partes) + ')')
-    filtros.append('p.latitude BETWEEN %(lat_min)s AND %(lat_max)s '
-                   'AND p.longitude BETWEEN %(lon_min)s AND %(lon_max)s')
+    coord = 'COALESCE(g.latitude, p.latitude)'
+    lon = 'COALESCE(g.longitude, p.longitude)'
+    filtros.append(f'round({coord} / %(grid)s)::bigint = %(glat)s')
+    filtros.append(f'round({lon} / %(grid)s)::bigint = %(glon)s')
     if origem_lat is not None and origem_lon is not None and raio_busca:
         params.update({'origem_lat': float(origem_lat),
                        'origem_lon': float(origem_lon),
                        'raio_busca': float(raio_busca)})
         filtros.append(
             '6371 * 2 * asin(sqrt('
-            'power(sin(radians((p.latitude - %(origem_lat)s) / 2)), 2)'
-            ' + cos(radians(%(origem_lat)s)) * cos(radians(p.latitude))'
-            ' * power(sin(radians((p.longitude - %(origem_lon)s) / 2)), 2)'
+            'power(sin(radians((COALESCE(g.latitude, p.latitude) - %(origem_lat)s) / 2)), 2)'
+            ' + cos(radians(%(origem_lat)s))'
+            ' * cos(radians(COALESCE(g.latitude, p.latitude)))'
+            ' * power(sin(radians((COALESCE(g.longitude, p.longitude) - %(origem_lon)s) / 2)), 2)'
             ')) <= %(raio_busca)s')
     where = ' AND '.join(filtros)
     cur.execute(f"""
-        SELECT round(p.latitude / %(grid)s)::bigint AS glat,
-               round(p.longitude / %(grid)s)::bigint AS glon,
-               avg(p.latitude) AS lat, avg(p.longitude) AS lon,
+        WITH sel AS MATERIALIZED (
+            SELECT p.cnpj_completo,
+                   {coord} AS latitude,
+                   {lon} AS longitude,
+                   g.precisao AS geo_precisao
+              FROM c_mapa_pontos_cnae p
+              LEFT JOIN c_estab_geo g
+                ON g.cnpj_completo = p.cnpj_completo::text
+             WHERE {where}
+             LIMIT %(limite)s
+        )
+        SELECT s.cnpj_completo, s.latitude, s.longitude,
+               s.geo_precisao,
+               e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv,
+               e.nm_fantasia, e.logradouro, e.numero, e.bairro, e.uf,
+               e.cep,
+               COALESCE(mg.nome, '') AS municipio_nome,
+               e.ddd_1 || e.tel_1 AS telefone_1, e.email,
+               e.cnae_principal, cn.nm_cnae AS atividade_principal,
+               e.cd_sit_cadastro,
+               CASE e.cd_sit_cadastro
+                   WHEN 1 THEN 'NULA' WHEN 2 THEN 'ATIVA'
+                   WHEN 3 THEN 'SUSPENSA' WHEN 4 THEN 'INAPTA'
+                   WHEN 8 THEN 'BAIXADA' END AS situacao_descricao,
+               e.dt_ini, 0.0::float8 AS km,
+               s.geo_precisao AS precisao_endereco
+          FROM sel s
+          JOIN c_estabelecimentos e
+            ON e.cnpj_basico = substr(s.cnpj_completo, 1, 8)
+           AND e.cnpj_ordem = substr(s.cnpj_completo, 9, 4)
+           AND e.cnpj_dv = substr(s.cnpj_completo, 13, 2)
+          JOIN c_empresas emp ON emp.cnpj_basico = e.cnpj_basico
+          LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
+          LEFT JOIN c_cnaes cn ON cn.cnae = e.cnae_principal
+    """, params)
+    linhas = list(cur.fetchall())
+    if linhas:
+        basicos = sorted({l['cnpj_basico'] for l in linhas})
+        cur.execute('SELECT cnpj_basico, razao_social FROM c_empresas '
+                    'WHERE cnpj_basico = ANY(%s)', [basicos])
+        razoes = {r['cnpj_basico']: r['razao_social'] for r in cur.fetchall()}
+        for linha in linhas:
+            linha['cnpj_completo'] = (linha['cnpj_basico'] + linha['cnpj_ordem']
+                                      + linha['cnpj_dv'])
+            linha['razao_social'] = razoes.get(linha['cnpj_basico'])
+            linha['geo_precisao'] = linha.get('geo_precisao') or 'exato'
+            linha['latitude_endereco'] = None
+            linha['longitude_endereco'] = None
+            linha['maps_url'] = montar_maps_url(linha)
+    return linhas
+
+
+def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
+                                grid, situacao=None, matrizes=False,
+                                faixas_cnae=None, cnaes=None, uf=None,
+                                origem_lat=None, origem_lon=None,
+                                raio_busca=None, limite=1000):
+    """Grupos pre-agregados dos filtros na area visivel do mapa.
+
+    A tabela c_mapa_pontos_cnae guarda o centro do CEP quando o endereco nao
+    entra (CEP generico). Para o mapa, prefere-se c_estab_geo (CNEFE) e usa-se
+    o ponto da tabela apenas como fallback. A primeira CTE filtra candidatos
+    pela bbox da tabela (mais barata) antes do join com c_estab_geo.
+    """
+    faixas = [(int(a), int(b)) for a, b in (faixas_cnae or [])]
+    lista_cnaes = sorted({int(c) for c in (cnaes or []) if c is not None})
+    margem = 0.12
+    params = {'lat_min': lat_min, 'lat_max': lat_max,
+              'lon_min': lon_min, 'lon_max': lon_max,
+              'p_lat_min': lat_min - margem, 'p_lat_max': lat_max + margem,
+              'p_lon_min': lon_min - margem, 'p_lon_max': lon_max + margem,
+              'grid': float(grid), 'limite': max(1, min(int(limite), 3000))}
+    filtros_p = []
+    if situacao is not None:
+        params['situacao'] = situacao
+        filtros_p.append('p.cd_sit_cadastro = %(situacao)s')
+    if matrizes:
+        filtros_p.append('p.cd_matriz_filial = 1')
+    if uf:
+        params['uf'] = str(uf).strip().upper()[:2]
+        filtros_p.append('p.uf = %(uf)s')
+    partes = []
+    for i, (a, b) in enumerate(faixas):
+        params[f'a{i}'] = a
+        params[f'b{i}'] = b
+        partes.append(f'p.cnae_subclasse BETWEEN %(a{i})s AND %(b{i})s')
+    if lista_cnaes:
+        params['cnaes'] = lista_cnaes
+        partes.append('p.cnae_subclasse = ANY(%(cnaes)s)')
+    if partes:
+        filtros_p.append('(' + ' OR '.join(partes) + ')')
+    filtros_p.append('p.latitude BETWEEN %(p_lat_min)s AND %(p_lat_max)s '
+                     'AND p.longitude BETWEEN %(p_lon_min)s AND %(p_lon_max)s')
+    coord_sql = 'COALESCE(g.latitude, p.latitude)'
+    lon_sql = 'COALESCE(g.longitude, p.longitude)'
+    filtros = [f'{coord_sql} BETWEEN %(lat_min)s AND %(lat_max)s '
+               f'AND {lon_sql} BETWEEN %(lon_min)s AND %(lon_max)s']
+    if origem_lat is not None and origem_lon is not None and raio_busca:
+        params.update({'origem_lat': float(origem_lat),
+                       'origem_lon': float(origem_lon),
+                       'raio_busca': float(raio_busca)})
+        filtros.append(
+            f'6371 * 2 * asin(sqrt('
+            f'power(sin(radians(({coord_sql} - %(origem_lat)s) / 2)), 2)'
+            f' + cos(radians(%(origem_lat)s)) * cos(radians({coord_sql}))'
+            f' * power(sin(radians(({lon_sql} - %(origem_lon)s) / 2)), 2)'
+            f')) <= %(raio_busca)s')
+    where_p = ' AND '.join(filtros_p)
+    where = ' AND '.join(filtros)
+    cur.execute(f"""
+        WITH cand AS MATERIALIZED (
+            SELECT p.cnpj_completo,
+                   {coord_sql} AS latitude,
+                   {lon_sql} AS longitude
+              FROM c_mapa_pontos_cnae p
+              LEFT JOIN c_estab_geo g
+                ON g.cnpj_completo = p.cnpj_completo::text
+             WHERE {where_p}
+        )
+        SELECT round(latitude / %(grid)s)::bigint AS glat,
+               round(longitude / %(grid)s)::bigint AS glon,
+               avg(latitude) AS lat, avg(longitude) AS lon,
                count(*)::bigint AS n
-          FROM c_mapa_pontos_cnae p
-         WHERE {where}
+          FROM cand
+         WHERE {where.replace(coord_sql, 'latitude').replace(lon_sql, 'longitude')}
          GROUP BY 1, 2
          ORDER BY n DESC
          LIMIT %(limite)s

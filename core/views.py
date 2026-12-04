@@ -47,6 +47,7 @@ from core.proximidade import (
     buscar_grupos_cep_sem_endereco,
     buscar_grupos_mapa_endereco,
     buscar_grupos_mapa_filtrado,
+    buscar_pontos_grupo_filtrado,
     buscar_detalhes_grupo_endereco,
     buscar_pontos_mapa_amostra_cep,
     buscar_proximos_pontos_cnae,
@@ -2287,6 +2288,50 @@ def _pontos_mapa(linhas):
             'url': reverse('core:detalhe', args=[linha['cnpj_completo']]),
         })
     return pontos
+
+
+def proximidade_mapa_grupo_filtrado(request):
+    """Empresas de uma celula do mapa filtrado (para o painel lateral)."""
+    try:
+        grid = float(request.GET.get('grid') or 0.0005)
+        glat = int(request.GET.get('glat'))
+        glon = int(request.GET.get('glon'))
+    except (TypeError, ValueError):
+        return JsonResponse({'erro': 'parametros'}, status=400)
+    origem_txt, raio, somente_matrizes, situacao = _params_proximidade(
+        request, fracionario=True)
+    filtros = filtros_proximidade(request)
+    if filtros['erro']:
+        return JsonResponse({'erro': 'filtro'}, status=400)
+    try:
+        origem_lat = float(request.GET.get('origem_lat') or 0)
+        origem_lon = float(request.GET.get('origem_lon') or 0)
+        raio_busca = float(request.GET.get('raio_busca') or 0)
+    except (TypeError, ValueError):
+        origem_lat = origem_lon = raio_busca = 0
+    conn = None
+    try:
+        conn = get_postgres_connection()
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            linhas = buscar_pontos_grupo_filtrado(
+                cur, grid, glat, glon,
+                situacao=SITUACOES[situacao] if situacao else None,
+                matrizes=somente_matrizes,
+                faixas_cnae=filtros['faixas'],
+                cnaes=filtros['cnaes'],
+                uf=filtros['uf'],
+                origem_lat=(origem_lat if raio_busca > 0 else None),
+                origem_lon=(origem_lon if raio_busca > 0 else None),
+                raio_busca=(raio_busca if raio_busca > 0 else None),
+                limite=300,
+            )
+    except Exception:
+        logger.exception('Falha nos detalhes do grupo filtrado')
+        return JsonResponse({'erro': 'detalhes'}, status=503)
+    finally:
+        if conn:
+            conn.close()
+    return JsonResponse({'pontos': _pontos_mapa(linhas), 'total': len(linhas)})
 
 
 def proximidade_mapa_grupos_filtrado(request):

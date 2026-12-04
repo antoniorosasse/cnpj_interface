@@ -1273,24 +1273,15 @@
     }
 
     function carregarDetalhesGrupoFiltrado(grupo) {
-        var b = grupo.grid;
         var p = parametrosFiltrados();
-        p.set('bbox', [
-            (grupo.glat * b - b).toFixed(5),
-            (grupo.glat * b + b).toFixed(5),
-            (grupo.glon * b - b).toFixed(5),
-            (grupo.glon * b + b).toFixed(5)
-        ].join(','));
-        p.set('limite', '300');
-        fetch('/proximidade/mapa/filtrado/?' + p.toString(), {
+        p.set('grid', String(grupo.grid));
+        p.set('glat', String(grupo.glat));
+        p.set('glon', String(grupo.glon));
+        fetch('/proximidade/mapa/grupo-filtrado/?' + p.toString(), {
             headers: { 'Accept': 'application/json' },
             credentials: 'same-origin'
         }).then(function (r) { return r.json(); }).then(function (payload) {
-            var itens = (payload.pontos || []).filter(function (item) {
-                return dentroRaioBusca(Number(item.lat), Number(item.lon))
-                    && arredondarCelula(Number(item.lat) / b) === grupo.glat
-                    && arredondarCelula(Number(item.lon) / b) === grupo.glon;
-            });
+            var itens = (payload && payload.pontos) || [];
             if (!itens.length) {
                 aviso('Não foi possível abrir as empresas deste grupo.');
                 return;
