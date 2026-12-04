@@ -1171,12 +1171,11 @@
 
     function carregarCelulasFiltradas() {
         if (mapa.getZoom() >= ZOOM_PONTOS) return;
-        if (!window.fetch || celulasPedidas) return;
+        if (!window.fetch) return;
         var consulta = consultaCelulasFiltradas();
         if (consulta.chave === ultimaChaveCelulas
                 && camadaCelulas.getLayers().length) return;
         ultimaChaveCelulas = consulta.chave;
-        celulasPedidas = true;
         var tokenAtual = ++tokenCelulas;
         mostrarCarregando();
         fetch('/proximidade/mapa/celulas-filtrado/?' + consulta.url, {
@@ -1184,8 +1183,10 @@
             credentials: 'same-origin'
         }).then(function (r) { return r.json(); }).then(function (payload) {
             esconderCarregando();
-            celulasPedidas = false;
-            if (tokenAtual !== tokenCelulas) return;
+            if (tokenAtual !== tokenCelulas) {
+                if (mapa.getZoom() < ZOOM_PONTOS) carregarCelulasFiltradas();
+                return;
+            }
             if (!alta && mapa.getZoom() >= ZOOM_PONTOS) return;
             if (payload && payload.erro) {
                 aviso(payload.erro === 'filtro-complexo'
@@ -1197,7 +1198,6 @@
             desenharCelulas(payload);
         }).catch(function () {
             esconderCarregando();
-            celulasPedidas = false;
             if (tokenAtual !== tokenCelulas) return;
             aviso('Não foi possível carregar a concentração filtrada agora.');
         });
@@ -1205,7 +1205,7 @@
 
     function carregarPontosFiltradosViewport() {
         if (mapa.getZoom() < ZOOM_PONTOS) return;
-        if (!window.fetch || pontosPedidos) return;
+        if (!window.fetch) return;
         var b = mapa.getBounds();
         var p = parametrosFiltrados();
         p.set('bbox', [
@@ -1216,7 +1216,6 @@
         var chave = p.toString();
         if (chave === ultimaChavePontos && camadaPontos.getLayers().length) return;
         ultimaChavePontos = chave;
-        pontosPedidos = true;
         var tokenAtual = ++tokenPontos;
         mostrarCarregando();
         fetch('/proximidade/mapa/filtrado/?' + chave, {
@@ -1224,8 +1223,12 @@
             credentials: 'same-origin'
         }).then(function (r) { return r.json(); }).then(function (payload) {
             esconderCarregando();
-            pontosPedidos = false;
-            if (tokenAtual !== tokenPontos) return;
+            if (tokenAtual !== tokenPontos) {
+                // Chegou uma resposta de uma vista anterior. Pede a vista atual
+                // de novo; sem isso o grupo pode desaparecer ao mudar o zoom.
+                if (mapa.getZoom() >= ZOOM_PONTOS) carregarPontosFiltradosViewport();
+                return;
+            }
             if (mapa.getZoom() < ZOOM_PONTOS) return;
             if (payload && payload.erro) {
                 aviso('Não foi possível carregar os pontos filtrados agora.');
@@ -1237,7 +1240,6 @@
             aviso(fmt(payload.exibidas) + ' empresas na área visível');
         }).catch(function () {
             esconderCarregando();
-            pontosPedidos = false;
             if (tokenAtual !== tokenPontos) return;
             aviso('Não foi possível carregar os pontos filtrados agora.');
         });
