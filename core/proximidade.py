@@ -1791,7 +1791,7 @@ def buscar_proximos_pontos_cnae(cur, latitude, longitude, raio_km,
                                 limite=248, situacao=None, matrizes=False,
                                 faixas_cnae=None, cnaes=None, uf=None,
                                 dt_ini_antes_de=None, capital_min=None,
-                                depois=None):
+                                extras=None, depois=None):
     """Busca filtrada exata usando c_mapa_pontos_cnae (um ponto/CNPJ).
 
     A tabela ja tem CNAE/situacao/matriz/coordenada. O join com
@@ -1801,7 +1801,14 @@ def buscar_proximos_pontos_cnae(cur, latitude, longitude, raio_km,
     faixas = [(int(a), int(b)) for a, b in (faixas_cnae or [])
               if a is not None and b is not None]
     lista_cnaes = sorted({int(c) for c in (cnaes or []) if c is not None})
-    if not faixas and not lista_cnaes and capital_min is None and dt_ini_antes_de is None:
+    extras = extras or {}
+    if (not faixas and not lista_cnaes and capital_min is None
+            and dt_ini_antes_de is None and not any(
+                v for k, v in extras.items()
+                if k in ('municipio','simples','mei','natureza','porte',
+                         'capital_max','telefone','email','socio_pj',
+                         'sit_esp','filiais','socios_min','socios_max')
+                and v is not None and v is not False and v != '')):
         raise ValueError('sem filtro seletivo')
     params = {'lat': latitude, 'lon': longitude, 'raio': raio_km,
               'limite': limite + 1}
@@ -1825,6 +1832,7 @@ def buscar_proximos_pontos_cnae(cur, latitude, longitude, raio_km,
         partes.append('p.cnae_subclasse = ANY(%(cnaes)s)')
     if partes:
         filtros.append('(' + ' OR '.join(partes) + ')')
+    filtros.extend(filtros_extras_pontos(extras, params))
 
     precisa_estab = dt_ini_antes_de is not None or capital_min is not None
     join_estab = ''
@@ -2022,12 +2030,54 @@ def buscar_proximos_pontos_sem_cnae(cur, latitude, longitude, raio_km,
     return linhas, tem_mais, total
 
 
+def filtros_extras_pontos(filtros, params, alias='p'):
+    """Condicoes dos campos materializados em c_mapa_pontos_cnae."""
+    cond = []
+    if not filtros:
+        return cond
+    if filtros.get('municipio'):
+        params['municipio'] = int(filtros['municipio'])
+        cond.append(f'{alias}.municipio = %(municipio)s')
+    if filtros.get('simples'):
+        params['simples'] = filtros['simples']
+        cond.append(f'{alias}.op_simples = %(simples)s')
+    if filtros.get('mei'):
+        params['mei'] = filtros['mei']
+        cond.append(f'{alias}.op_mei = %(mei)s')
+    if filtros.get('natureza'):
+        params['natureza'] = int(filtros['natureza'])
+        cond.append(f'{alias}.nat_juridica = %(natureza)s')
+    if filtros.get('porte'):
+        params['porte'] = int(filtros['porte'])
+        cond.append(f'{alias}.porte_empresa = %(porte)s')
+    if filtros.get('capital_max'):
+        params['capital_max'] = float(filtros['capital_max'])
+        cond.append(f'coalesce({alias}.capital_social, 0) <= %(capital_max)s')
+    if filtros.get('telefone'):
+        cond.append(f'{alias}.tem_telefone = true')
+    if filtros.get('email'):
+        cond.append(f'{alias}.tem_email = true')
+    if filtros.get('socio_pj'):
+        cond.append(f'{alias}.tem_socio_pj = true')
+    if filtros.get('sit_esp'):
+        cond.append(f'{alias}.tem_sit_esp = true')
+    if filtros.get('filiais'):
+        cond.append(f'{alias}.qtd_filiais > 0')
+    if filtros.get('socios_min') is not None:
+        params['socios_min'] = int(filtros['socios_min'])
+        cond.append(f'{alias}.qtd_socios >= %(socios_min)s')
+    if filtros.get('socios_max') is not None:
+        params['socios_max'] = int(filtros['socios_max'])
+        cond.append(f'{alias}.qtd_socios <= %(socios_max)s')
+    return cond
+
+
 def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
                                     situacao=None, matrizes=False,
                                     faixas_cnae=None, cnaes=None, uf=None,
                                     origem_lat=None, origem_lon=None,
                                     raio_busca=None, dt_ini_antes_de=None,
-                                    capital_min=None, limite=300):
+                                    capital_min=None, extras=None, limite=300):
     """Empresas de uma celula do mapa filtrado, usando endereco quando existe.
 
     A bbox da tabela de pontos e usada apenas para achar candidatos baratos;
@@ -2076,6 +2126,7 @@ def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
     if dt_ini_antes_de is not None:
         params['dt_ini_antes_de'] = dt_ini_antes_de
         filtros_p.append('e_grp.dt_ini <= %(dt_ini_antes_de)s')
+    filtros_p.extend(filtros_extras_pontos(extras, params))
     filtros_p.append('p.latitude BETWEEN %(p_lat_min)s AND %(p_lat_max)s '
                      'AND p.longitude BETWEEN %(p_lon_min)s AND %(p_lon_max)s')
     coord = 'COALESCE(g.latitude, p.latitude)'
@@ -2159,7 +2210,7 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
                                 faixas_cnae=None, cnaes=None, uf=None,
                                 origem_lat=None, origem_lon=None,
                                 raio_busca=None, dt_ini_antes_de=None,
-                                capital_min=None, limite=1000):
+                                capital_min=None, extras=None, limite=1000):
     """Grupos pre-agregados dos filtros na area visivel do mapa.
 
     A tabela c_mapa_pontos_cnae guarda o centro do CEP quando o endereco nao
@@ -2208,6 +2259,7 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
     if dt_ini_antes_de is not None:
         params['dt_ini_antes_de'] = dt_ini_antes_de
         filtros_p.append('e_grp.dt_ini <= %(dt_ini_antes_de)s')
+    filtros_p.extend(filtros_extras_pontos(extras, params))
     filtros_p.append('p.latitude BETWEEN %(p_lat_min)s AND %(p_lat_max)s '
                      'AND p.longitude BETWEEN %(p_lon_min)s AND %(p_lon_max)s')
     coord_sql = 'COALESCE(g.latitude, p.latitude)'
@@ -2263,7 +2315,8 @@ def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
                                  limite=1500, situacao=None, matrizes=False,
                                  faixas_cnae=None, cnaes=None, uf=None,
                                  origem_lat=None, origem_lon=None,
-                                 raio_busca=None, permitir_sem_filtro=False):
+                                 raio_busca=None, extras=None,
+                                 permitir_sem_filtro=False):
     """Pontos filtrados da tabela exata dentro da caixa visivel do mapa.
 
     Primeiro acha os N CNPJs na tabela de pontos (indice UF/lat/lon) e so
@@ -2272,7 +2325,8 @@ def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
     """
     faixas = [(int(a), int(b)) for a, b in (faixas_cnae or [])]
     lista_cnaes = sorted({int(c) for c in (cnaes or []) if c is not None})
-    if not faixas and not lista_cnaes and not permitir_sem_filtro:
+    if (not faixas and not lista_cnaes and not permitir_sem_filtro
+            and not extras):
         raise ValueError('sem filtro seletivo')
     params = {'lat_min': lat_min, 'lat_max': lat_max,
               'lon_min': lon_min, 'lon_max': lon_max,
@@ -2296,6 +2350,7 @@ def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
         partes.append('p.cnae_subclasse = ANY(%(cnaes)s)')
     if partes:
         filtros.append('(' + ' OR '.join(partes) + ')')
+    filtros.extend(filtros_extras_pontos(extras, params))
     coord = ('p.latitude BETWEEN %(lat_min)s AND %(lat_max)s '
              'AND p.longitude BETWEEN %(lon_min)s AND %(lon_max)s')
     where = ' AND '.join(filtros + [coord])

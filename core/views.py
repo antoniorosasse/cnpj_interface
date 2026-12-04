@@ -872,6 +872,37 @@ def filtros_proximidade(request):
     idade = max(0, min(100, idade)) or None
 
     capital = _parse_capital(request.GET.get('capital'))
+    capital_max = _parse_capital(request.GET.get('capital_max'))
+
+    def _inteiro(nome, minimo=0, maximo=1000000):
+        try:
+            valor = int(float(request.GET.get(nome) or 0))
+        except (TypeError, ValueError):
+            return None
+        if valor < minimo or valor > maximo:
+            return None
+        return valor
+
+    def _flag(nome):
+        return str(request.GET.get(nome) or '').strip().lower() in (
+            '1', 's', 'sim', 'true', 'on')
+
+    municipio = _inteiro('municipio', 1, 9999999)
+    natureza = _inteiro('natureza', 1, 9999)
+    porte = _inteiro('porte', 1, 9)
+    simples = request.GET.get('simples', '').strip().upper()
+    simples = simples if simples in ('S', 'N') else ''
+    mei = request.GET.get('mei', '').strip().upper()
+    mei = mei if mei in ('S', 'N') else ''
+    telefone = _flag('telefone')
+    email = _flag('email')
+    socio_pj = _flag('socio_pj')
+    sit_esp = _flag('sit_esp')
+    filiais = _flag('filiais')
+    socios_min = _inteiro('socios_min', 0, 100000)
+    socios_max = _inteiro('socios_max', 0, 100000)
+    if socios_min is not None and socios_max is not None and socios_min > socios_max:
+        socios_min, socios_max = socios_max, socios_min
 
     filtro_cnae = {'categorias': [], 'faixas': [], 'cnaes': [], 'rotulo': ''}
     erro = ''
@@ -908,7 +939,10 @@ def filtros_proximidade(request):
                 )
 
     filtrado = bool(filtro_cnae['faixas'] or filtro_cnae['cnaes']
-                    or uf or idade or capital)
+                    or uf or idade or capital or capital_max or municipio
+                    or simples or mei or natureza or porte or telefone
+                    or email or socio_pj or sit_esp or filiais
+                    or socios_min is not None or socios_max is not None)
 
     rotulos = []
     if filtro_cnae['rotulo']:
@@ -921,6 +955,30 @@ def filtros_proximidade(request):
         rotulos.append(
             'capital acima de R$ '
             + f'{int(capital):,}'.replace(',', '.'))
+    if capital_max:
+        rotulos.append('capital até R$ ' + f'{int(capital_max):,}'.replace(',', '.'))
+    if municipio:
+        rotulos.append(f'município {municipio}')
+    if simples:
+        rotulos.append('Simples: ' + simples)
+    if mei:
+        rotulos.append('MEI: ' + mei)
+    if natureza:
+        rotulos.append(f'natureza jurídica {natureza}')
+    if porte:
+        rotulos.append(f'porte {porte}')
+    if telefone:
+        rotulos.append('com telefone')
+    if email:
+        rotulos.append('com e-mail')
+    if socio_pj:
+        rotulos.append('com sócio PJ')
+    if sit_esp:
+        rotulos.append('com situação especial')
+    if filiais:
+        rotulos.append('com filiais')
+    if socios_min is not None or socios_max is not None:
+        rotulos.append(f'sócios {socios_min or 0}..{socios_max if socios_max is not None else "∞"}')
 
     if atividade and not getattr(request, '_atividade_logged', False):
         from chat.atividade_log import registrar_atividade
@@ -940,6 +998,19 @@ def filtros_proximidade(request):
         'uf': uf,
         'idade': idade,
         'capital': capital,
+        'capital_max': capital_max,
+        'municipio': municipio,
+        'simples': simples,
+        'mei': mei,
+        'natureza': natureza,
+        'porte': porte,
+        'telefone': telefone,
+        'email': email,
+        'socio_pj': socio_pj,
+        'sit_esp': sit_esp,
+        'filiais': filiais,
+        'socios_min': socios_min,
+        'socios_max': socios_max,
         'faixas': filtro_cnae['faixas'],
         'cnaes': filtro_cnae['cnaes'],
         'categorias': filtro_cnae['categorias'],
@@ -1192,6 +1263,7 @@ def proximidade(request):
                                 dt_ini_antes_de=(data_ha_anos(filtros['idade'])
                                                  if filtros['idade'] else None),
                                 capital_min=filtros['capital'],
+                                extras=filtros,
                                 depois=depois,
                             )
                         else:
@@ -1210,6 +1282,7 @@ def proximidade(request):
                                         dt_ini_antes_de=(data_ha_anos(filtros['idade'])
                                                          if filtros['idade'] else None),
                                         capital_min=filtros['capital'],
+                                        extras=filtros,
                                         depois=depois,
                                     )
                                     usou_pontos = True
@@ -1356,6 +1429,13 @@ def proximidade(request):
             params['idade'] = filtros['idade']
         if filtros['capital']:
             params['capital'] = int(filtros['capital'])
+        for chave in ('capital_max', 'municipio', 'simples', 'mei',
+                      'natureza', 'porte', 'socios_min', 'socios_max'):
+            if filtros.get(chave) not in (None, '', 0):
+                params[chave] = filtros[chave]
+        for chave in ('telefone', 'email', 'socio_pj', 'sit_esp', 'filiais'):
+            if filtros.get(chave):
+                params[chave] = '1'
         # Mantem o painel "Consulta feita no chat" ao paginar/trocar a ordem.
         if pergunta_chat:
             params['pergunta'] = pergunta_chat
@@ -1491,6 +1571,27 @@ def proximidade(request):
             'filtrado': filtrado,
         }
 
+    lista_municipios_filtro = []
+    lista_naturezas_filtro = []
+    try:
+        conn_aux = get_postgres_connection()
+        with conn_aux.cursor() as cur_aux:
+            cur_aux.execute(
+                'SELECT cd_municipio, nome, uf FROM c_municipios_geo '
+                'ORDER BY nome')
+            lista_municipios_filtro = cur_aux.fetchall()
+            cur_aux.execute(
+                'SELECT cd_nat_juridica, nat_juridica FROM c_naturezas '
+                'ORDER BY nat_juridica')
+            lista_naturezas_filtro = cur_aux.fetchall()
+    except Exception:
+        logger.exception('Falha ao carregar listas de filtros da proximidade')
+    finally:
+        try:
+            conn_aux.close()
+        except Exception:
+            pass
+
     context = {
         'origem_txt': origem_txt,
         'origem': origem,
@@ -1504,6 +1605,8 @@ def proximidade(request):
         'situacao': situacao,
         'situacoes': SITUACOES_ROTULOS,
         'lista_ufs': LISTA_UFS,
+        'lista_municipios_filtro': lista_municipios_filtro,
+        'lista_naturezas_filtro': lista_naturezas_filtro,
         'ativas': situacao == 'ATIVA',
         'resultados': resultados,
         'tem_mais': tem_mais,
@@ -2334,6 +2437,7 @@ def proximidade_mapa_grupo_filtrado(request):
                 dt_ini_antes_de=(data_ha_anos(filtros['idade'])
                                  if filtros['idade'] else None),
                 capital_min=filtros['capital'],
+                extras=filtros,
                 limite=300,
             )
     except Exception:
@@ -2394,6 +2498,7 @@ def proximidade_mapa_grupos_filtrado(request):
                 dt_ini_antes_de=(data_ha_anos(filtros['idade'])
                                  if filtros['idade'] else None),
                 capital_min=filtros['capital'],
+                extras=filtros,
                 limite=3000,
             )
     except Exception:
@@ -2472,6 +2577,7 @@ def proximidade_mapa_filtrado(request):
                             origem_lat=(origem_lat if raio_busca > 0 else None),
                             origem_lon=(origem_lon if raio_busca > 0 else None),
                             raio_busca=(raio_busca if raio_busca > 0 else None),
+                            extras=filtros,
                         )
                         total = None
                     except psycopg2.Error:
