@@ -1015,6 +1015,21 @@ class ProximidadeOrigemTests(SimpleTestCase):
         self.assertEqual(cur.executados[0][1],
                          {'basico': '02831172', 'ordem': '0001', 'dv': '90'})
 
+    def test_cnpj_prefere_coordenada_do_endereco_ao_cep(self):
+        cur = self.CursorFake({
+            'cnpj_completo': '20122527000104', 'uf': 'SC',
+            'latitude': Decimal('-26.311401'), 'longitude': Decimal('-48.845395'),
+            'geo_latitude': Decimal('-26.308031'),
+            'geo_longitude': Decimal('-48.845537'),
+            'municipio_nome': 'Joinville',
+            'mun_latitude': Decimal('-26.30'),
+            'mun_longitude': Decimal('-48.84'),
+        })
+        origem, erro = resolver_origem(cur, '20122527000104')
+        self.assertIsNone(erro)
+        self.assertAlmostEqual(float(origem['latitude']), -26.308031, places=5)
+        self.assertAlmostEqual(float(origem['longitude']), -48.845537, places=5)
+
     def test_cnpj_sem_cep_cai_no_centroide_do_municipio(self):
         cur = self.CursorFake({'cnpj_completo': '02831172000190', 'uf': 'SC',
                                'latitude': None, 'longitude': None,

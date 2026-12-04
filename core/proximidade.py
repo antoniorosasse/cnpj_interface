@@ -253,11 +253,16 @@ SQL_CNPJ = """
            e.uf,
            c.latitude,
            c.longitude,
+           g.latitude AS geo_latitude,
+           g.longitude AS geo_longitude,
+           g.precisao AS geo_precisao,
            COALESCE(c.nome_municipio, mg.nome) AS municipio_nome,
            mg.latitude  AS mun_latitude,
            mg.longitude AS mun_longitude
       FROM c_estabelecimentos e
       LEFT JOIN c_ceps c ON c.cep = e.cep
+      LEFT JOIN c_estab_geo g
+        ON g.cnpj_completo = e.cnpj_basico || e.cnpj_ordem || e.cnpj_dv
       LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
      WHERE e.cnpj_basico = %(basico)s
        AND e.cnpj_ordem = %(ordem)s
@@ -522,8 +527,16 @@ def resolver_origem(cur, texto):
             return None, f'CNPJ {texto} não encontrado.'
         rotulo_cnpj = (f'CNPJ {digitos} - {linha["municipio_nome"] or ""}'
                        f'{"/" + linha["uf"] if linha["uf"] else ""}')
-        latitude = _float(linha['latitude'])
-        longitude = _float(linha['longitude'])
+        # Prefere a coordenada do endereco (CNEFE) ao centroide do CEP:
+        # e o mesmo ponto que a lista e o mapa mostram para a empresa.
+        latitude = _float(linha.get('geo_latitude'))
+        longitude = _float(linha.get('geo_longitude'))
+        if (latitude is not None and longitude is not None
+                and not coordenada_em_terra(latitude, longitude)):
+            latitude = longitude = None
+        if latitude is None or longitude is None:
+            latitude = _float(linha['latitude'])
+            longitude = _float(linha['longitude'])
         if latitude is not None and longitude is not None:
             return {'latitude': latitude, 'longitude': longitude,
                     'rotulo': rotulo_cnpj}, None
