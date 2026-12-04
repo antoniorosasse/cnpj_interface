@@ -143,8 +143,10 @@
                         <div class="form-text">Categoria de atividade (ex.: metalúrgicas, clínicas) ou código CNAE.</div>
                     </div>
                     {% if filtros.uf %}
-                    {# A UF e' um filtro de resultado, nao a origem. So aparece
-                       quando veio de um link do chat/URL (ex.: "industrias em SC"). #}
+                    {% comment %}
+                    A UF e' um filtro de resultado, nao a origem. So aparece
+                    quando veio de um link do chat/URL (ex.: "industrias em SC").
+                    {% endcomment %}
                     <div class="prox-form__campo prox-form__campo--uf">
                         <label class="form-label" for="prox-uf">UF (filtro do chat)</label>
                         <select name="uf" id="prox-uf" class="form-select">
