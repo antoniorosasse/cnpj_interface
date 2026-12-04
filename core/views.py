@@ -1836,7 +1836,7 @@ def proximidade_mapa_celulas_filtrado(request):
                    'limite': 2000, 'total_empresas': total,
                    'zoom': zoom, 'raio': raio, 'filtrado': True}
         try:
-            cache.set(chave, payload, 30 * 24 * 3600)
+            cache.set(chave, payload, 60 * 24 * 3600)
         except Exception:
             pass
     return JsonResponse(payload)
@@ -1969,7 +1969,7 @@ def proximidade_mapa_celulas(request):
         try:
             # Base atualizada uma vez por mes: a grade pode ficar em cache por
             # 7 dias; a chave inclui centro/raio/zoom/filtros.
-            cache.set(chave, payload, 30 * 24 * 3600)
+            cache.set(chave, payload, 60 * 24 * 3600)
         except Exception:
             pass
     return JsonResponse(payload)
@@ -1987,7 +1987,7 @@ def proximidade_mapa_grupo(request):
     somente_matrizes = request.GET.get('matrizes') == '1'
     situacao = (request.GET.get('situacao') or '').strip().upper()
     situacao_codigo = SITUACOES.get(situacao) if situacao else None
-    chave = (f'mapa-grupo:v2:{grid}:{glat}:{glon}:'
+    chave = (f'mapa-grupo:v3:{timezone.now():%Y-%m}:{grid}:{glat}:{glon}:'
              f'{1 if somente_matrizes else 0}:{situacao_codigo or 0}')
     payload = cache.get(chave)
     if payload is not None:
@@ -2021,7 +2021,7 @@ def proximidade_mapa_grupo(request):
         })
     payload = {'itens': itens, 'total': len(itens)}
     try:
-        cache.set(chave, payload, 30 * 24 * 3600)
+        cache.set(chave, payload, 60 * 24 * 3600)
     except Exception:
         pass
     return JsonResponse(payload)
@@ -2081,7 +2081,7 @@ def proximidade_mapa_grupos(request):
                'grupos_cep': grupos_cep, 'raio': raio,
                'grid': grid, 'limite': limite}
     try:
-        cache.set(chave_cache, payload, 30 * 24 * 3600)
+        cache.set(chave_cache, payload, 60 * 24 * 3600)
     except Exception:
         pass
     return JsonResponse(payload)
@@ -2259,7 +2259,7 @@ def proximidade_mapa_pontos(request):
     payload = {'pontos': pontos, 'raio': raio, 'limite': limite,
                'modo': mapa_modo, 'grupos_cep': grupos_cep}
     try:
-        cache.set(chave_cache, payload, 30 * 24 * 3600)
+        cache.set(chave_cache, payload, 60 * 24 * 3600)
     except Exception:
         pass
     return JsonResponse(payload)
@@ -2293,8 +2293,10 @@ def _pontos_mapa(linhas):
 
 def proximidade_mapa_grupo_filtrado(request):
     """Empresas de uma celula do mapa filtrado (para o painel lateral)."""
-    chave_cache = 'mapa-grupo-filtrado:v1:' + hashlib.md5(
-        request.GET.urlencode().encode('utf-8')).hexdigest()
+    chave_cache = ('mapa-grupo-filtrado:v2:'
+                   + timezone.now().strftime('%Y-%m') + ':'
+                   + hashlib.md5(
+                       request.GET.urlencode().encode('utf-8')).hexdigest())
     payload_cache = cache.get(chave_cache)
     if payload_cache is not None:
         return JsonResponse(payload_cache)
@@ -2339,7 +2341,7 @@ def proximidade_mapa_grupo_filtrado(request):
             conn.close()
     payload = {'pontos': _pontos_mapa(linhas), 'total': len(linhas)}
     try:
-        cache.set(chave_cache, payload, 30 * 24 * 3600)
+        cache.set(chave_cache, payload, 60 * 24 * 3600)
     except Exception:
         pass
     return JsonResponse(payload)
