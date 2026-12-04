@@ -2007,6 +2007,70 @@ def buscar_proximos_pontos_sem_cnae(cur, latitude, longitude, raio_km,
     return linhas, tem_mais, total
 
 
+def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
+                                grid, situacao=None, matrizes=False,
+                                faixas_cnae=None, cnaes=None, uf=None,
+                                origem_lat=None, origem_lon=None,
+                                raio_busca=None, limite=1000):
+    """Grupos pre-agregados dos filtros na area visivel do mapa.
+
+    Usa c_mapa_pontos_cnae (uma linha por estabelecimento) e devolve apenas
+    celulas com contagem; evita o corte de 1.500 pontos e mantem os grupos
+    estaveis ao arrastar o mapa em cidades densas.
+    """
+    faixas = [(int(a), int(b)) for a, b in (faixas_cnae or [])]
+    lista_cnaes = sorted({int(c) for c in (cnaes or []) if c is not None})
+    params = {'lat_min': lat_min, 'lat_max': lat_max,
+              'lon_min': lon_min, 'lon_max': lon_max,
+              'grid': float(grid), 'limite': max(1, min(int(limite), 3000))}
+    filtros = []
+    if situacao is not None:
+        params['situacao'] = situacao
+        filtros.append('p.cd_sit_cadastro = %(situacao)s')
+    if matrizes:
+        filtros.append('p.cd_matriz_filial = 1')
+    if uf:
+        params['uf'] = str(uf).strip().upper()[:2]
+        filtros.append('p.uf = %(uf)s')
+    partes = []
+    for i, (a, b) in enumerate(faixas):
+        params[f'a{i}'] = a
+        params[f'b{i}'] = b
+        partes.append(f'p.cnae_subclasse BETWEEN %(a{i})s AND %(b{i})s')
+    if lista_cnaes:
+        params['cnaes'] = lista_cnaes
+        partes.append('p.cnae_subclasse = ANY(%(cnaes)s)')
+    if partes:
+        filtros.append('(' + ' OR '.join(partes) + ')')
+    filtros.append('p.latitude BETWEEN %(lat_min)s AND %(lat_max)s '
+                   'AND p.longitude BETWEEN %(lon_min)s AND %(lon_max)s')
+    if origem_lat is not None and origem_lon is not None and raio_busca:
+        params.update({'origem_lat': float(origem_lat),
+                       'origem_lon': float(origem_lon),
+                       'raio_busca': float(raio_busca)})
+        filtros.append(
+            '6371 * 2 * asin(sqrt('
+            'power(sin(radians((p.latitude - %(origem_lat)s) / 2)), 2)'
+            ' + cos(radians(%(origem_lat)s)) * cos(radians(p.latitude))'
+            ' * power(sin(radians((p.longitude - %(origem_lon)s) / 2)), 2)'
+            ')) <= %(raio_busca)s')
+    where = ' AND '.join(filtros)
+    cur.execute(f"""
+        SELECT round(p.latitude / %(grid)s)::bigint AS glat,
+               round(p.longitude / %(grid)s)::bigint AS glon,
+               avg(p.latitude) AS lat, avg(p.longitude) AS lon,
+               count(*)::bigint AS n
+          FROM c_mapa_pontos_cnae p
+         WHERE {where}
+         GROUP BY 1, 2
+         ORDER BY n DESC
+         LIMIT %(limite)s
+    """, params)
+    return [{'lat': float(r['lat']), 'lon': float(r['lon']),
+             'glat': int(r['glat']), 'glon': int(r['glon']),
+             'n': int(r['n'])} for r in cur.fetchall()]
+
+
 def buscar_pontos_mapa_cnae_bbox(cur, lat_min, lat_max, lon_min, lon_max,
                                  limite=1500, situacao=None, matrizes=False,
                                  faixas_cnae=None, cnaes=None, uf=None,

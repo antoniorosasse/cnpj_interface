@@ -49,6 +49,9 @@ urlpatterns = [
     # Grupos de enderecos calculados no servidor (zoom de rua)
     path('proximidade/mapa/grupos/', views.proximidade_mapa_grupos,
          name='proximidade_mapa_grupos'),
+    path('proximidade/mapa/grupos-filtrado/',
+         views.proximidade_mapa_grupos_filtrado,
+         name='proximidade_mapa_grupos_filtrado'),
     path('proximidade/mapa/grupo/', views.proximidade_mapa_grupo,
          name='proximidade_mapa_grupo'),
 

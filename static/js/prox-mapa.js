@@ -1204,7 +1204,7 @@
                 }
                 return;
             }
-            if (!alta && mapa.getZoom() >= ZOOM_PONTOS) return;
+            if (mapa.getZoom() >= ZOOM_PONTOS) return;
             if (payload && payload.erro) {
                 aviso(payload.erro === 'filtro-complexo'
                     ? 'Este filtro usa idade/capital; use “Mostrar todas” para o mapa detalhado.'
@@ -1217,6 +1217,123 @@
             esconderCarregando();
             if (tokenAtual !== tokenCelulas) return;
             aviso('Não foi possível carregar a concentração filtrada agora.');
+        });
+    }
+
+    function gradeGrupoFiltrado(zoom) {
+        return zoom >= 16 ? 0.0002
+            : zoom >= 15 ? 0.0005
+            : 0.001;
+    }
+
+    function desenharGruposFiltrados(grupos, grid) {
+        camadaPagina.clearLayers();
+        gruposPagina = [];
+        var total = 0;
+        (grupos || []).forEach(function (g) {
+            var n = Number(g.n) || 0;
+            if (!n) return;
+            total += n;
+            var grupo = {
+                lat: Number(g.lat), lon: Number(g.lon),
+                glat: Number(g.glat), glon: Number(g.glon),
+                grid: grid, n: n
+            };
+            var idx = gruposPagina.length;
+            gruposPagina.push(grupo);
+            var raio = Math.max(3, Math.min(20,
+                4 + Math.log(n + 1) / Math.LN2 * 1.8));
+            var marca = L.circleMarker([grupo.lat, grupo.lon], {
+                radius: raio, color: '#14532D', weight: 1,
+                fillColor: '#16A34A', fillOpacity: 0.30
+            });
+            marca.bindTooltip(fmt(n) + ' empresas', { direction: 'top' });
+            marca.on('click', function () {
+                carregarDetalhesGrupoFiltrado(grupo);
+            });
+            camadaPagina.addLayer(marca);
+        });
+        camadaPagina.addTo(mapa);
+        return total;
+    }
+
+    function carregarDetalhesGrupoFiltrado(grupo) {
+        var b = grupo.grid;
+        var p = parametrosFiltrados();
+        p.set('bbox', [
+            (grupo.glat * b - b).toFixed(5),
+            (grupo.glat * b + b).toFixed(5),
+            (grupo.glon * b - b).toFixed(5),
+            (grupo.glon * b + b).toFixed(5)
+        ].join(','));
+        p.set('limite', '300');
+        fetch('/proximidade/mapa/filtrado/?' + p.toString(), {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        }).then(function (r) { return r.json(); }).then(function (payload) {
+            var itens = (payload.pontos || []).filter(function (item) {
+                return Math.round(Number(item.lat) / b) === grupo.glat
+                    && Math.round(Number(item.lon) / b) === grupo.glon;
+            });
+            if (!itens.length) {
+                aviso('Não foi possível abrir as empresas deste grupo.');
+                return;
+            }
+            mostrarPainelItens(itens, 0, '/proximidade/?' +
+                parametrosFiltrados().toString(), false);
+        }).catch(function () {
+            aviso('Não foi possível abrir as empresas deste grupo.');
+        });
+    }
+
+    function carregarGruposFiltradosViewport() {
+        if (mapa.getZoom() < 13) return;
+        if (!window.fetch) return;
+        var b = mapa.getBounds();
+        var dLat = (b.getNorth() - b.getSouth()) * 0.25;
+        var dLon = (b.getEast() - b.getWest()) * 0.25;
+        var grid = gradeGrupoFiltrado(mapa.getZoom());
+        var p = parametrosFiltrados();
+        p.set('bbox', [
+            (b.getSouth() - dLat).toFixed(5), (b.getNorth() + dLat).toFixed(5),
+            (b.getWest() - dLon).toFixed(5), (b.getEast() + dLon).toFixed(5)
+        ].join(','));
+        p.set('grid', String(grid));
+        var chave = p.toString();
+        if (chave === ultimaChavePontos && camadaPagina.getLayers().length) return;
+        ultimaChavePontos = chave;
+        var tokenAtual = ++tokenPontos;
+        mostrarCarregando();
+        fetch('/proximidade/mapa/grupos-filtrado/?' + chave, {
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin'
+        }).then(function (r) { return r.json(); }).then(function (payload) {
+            esconderCarregando();
+            if (tokenAtual !== tokenPontos) {
+                if (mapa.getZoom() >= 13 && !retryFiltradoTimer) {
+                    retryFiltradoTimer = window.setTimeout(function () {
+                        retryFiltradoTimer = null;
+                        carregarGruposFiltradosViewport();
+                    }, 350);
+                }
+                return;
+            }
+            if (payload && payload.erro) {
+                if (payload.erro === 'filtro-complexo') {
+                    carregarPontosFiltradosViewport();
+                } else {
+                    aviso('Não foi possível carregar os grupos filtrados.');
+                }
+                return;
+            }
+            if (mapa.hasLayer(camadaCelulas)) mapa.removeLayer(camadaCelulas);
+            camadaCelulas.clearLayers();
+            var total = desenharGruposFiltrados(payload.grupos || [], grid);
+            aviso(fmt(total) + ' empresas na área visível');
+        }).catch(function () {
+            esconderCarregando();
+            if (tokenAtual !== tokenPontos) return;
+            aviso('Não foi possível carregar os grupos filtrados.');
         });
     }
 
@@ -1708,7 +1825,11 @@
         camadaCelulas.clearLayers();
         if (!window.fetch) return;
         if (el.getAttribute('data-filtrado') === '1') {
-            carregarPontosFiltradosViewport();
+            if (mapa.getZoom() >= 14) {
+                carregarGruposFiltradosViewport();
+            } else {
+                carregarCelulasFiltradas();
+            }
             return;
         }
         // Escalas mais afastadas (1 km/500 m/300 m) usam SEMPRE a grade

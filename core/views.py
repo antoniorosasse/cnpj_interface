@@ -46,6 +46,7 @@ from core.proximidade import (
     buscar_pontos_mapa_endereco_todos,
     buscar_grupos_cep_sem_endereco,
     buscar_grupos_mapa_endereco,
+    buscar_grupos_mapa_filtrado,
     buscar_detalhes_grupo_endereco,
     buscar_pontos_mapa_amostra_cep,
     buscar_proximos_pontos_cnae,
@@ -2285,6 +2286,58 @@ def _pontos_mapa(linhas):
             'url': reverse('core:detalhe', args=[linha['cnpj_completo']]),
         })
     return pontos
+
+
+def proximidade_mapa_grupos_filtrado(request):
+    """Grupos agregados do recorte filtrado, por celula do zoom."""
+    try:
+        grid = float(request.GET.get('grid') or 0.0005)
+        lat_min, lat_max, lon_min, lon_max = [
+            float(x) for x in (request.GET.get('bbox') or '').split(',')]
+    except (TypeError, ValueError):
+        return JsonResponse({'erro': 'bbox'}, status=400)
+    grid = max(0.00001, min(grid, 0.02))
+    origem_txt, raio, somente_matrizes, situacao = _params_proximidade(
+        request, fracionario=True)
+    filtros = filtros_proximidade(request)
+    if filtros['erro']:
+        return JsonResponse({'erro': 'filtro', 'detalhe': filtros['erro']},
+                            status=400)
+    if filtros['idade'] or filtros['capital']:
+        # Esses filtros nao estao em c_mapa_pontos_cnae; o cliente cai no
+        # caminho de pontos detalhados.
+        return JsonResponse({'erro': 'filtro-complexo'}, status=400)
+    try:
+        origem_lat = float(request.GET.get('origem_lat') or 0)
+        origem_lon = float(request.GET.get('origem_lon') or 0)
+        raio_busca = float(request.GET.get('raio_busca') or 0)
+    except (TypeError, ValueError):
+        origem_lat = origem_lon = raio_busca = 0
+    conn = None
+    try:
+        conn = get_postgres_connection()
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            grupos = buscar_grupos_mapa_filtrado(
+                cur, lat_min, lat_max, lon_min, lon_max, grid,
+                situacao=SITUACOES[situacao] if situacao else None,
+                matrizes=somente_matrizes,
+                faixas_cnae=filtros['faixas'],
+                cnaes=filtros['cnaes'],
+                uf=filtros['uf'],
+                origem_lat=(origem_lat if raio_busca > 0 else None),
+                origem_lon=(origem_lon if raio_busca > 0 else None),
+                raio_busca=(raio_busca if raio_busca > 0 else None),
+                limite=3000,
+            )
+    except Exception:
+        logger.exception('Falha nos grupos do mapa filtrado')
+        return JsonResponse({'erro': 'grupos'}, status=503)
+    finally:
+        if conn:
+            conn.close()
+    total = sum(g['n'] for g in grupos)
+    return JsonResponse({'grupos': grupos, 'total': total, 'grid': grid,
+                         'filtrado': True})
 
 
 def proximidade_mapa_filtrado(request):
