@@ -875,8 +875,11 @@ def filtros_proximidade(request):
     capital_max = _parse_capital(request.GET.get('capital_max'))
 
     def _inteiro(nome, minimo=0, maximo=1000000):
+        bruto = request.GET.get(nome)
+        if bruto is None or str(bruto).strip() == '':
+            return None
         try:
-            valor = int(float(request.GET.get(nome) or 0))
+            valor = int(float(bruto))
         except (TypeError, ValueError):
             return None
         if valor < minimo or valor > maximo:
