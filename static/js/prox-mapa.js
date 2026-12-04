@@ -1915,7 +1915,8 @@
             explicacao.hidden = n <= 1;
             if (soExato) {
                 explicacao.textContent = 'Estas empresas estão na mesma '
-                    + 'coordenada de endereço e aparecem agrupadas no mapa.';
+                    + 'coordenada de endereço ou centro do CEP e aparecem '
+                    + 'agrupadas no mapa.';
             } else if (temRua) {
                 explicacao.textContent = 'A coordenada é a referência da rua. '
                     + 'Endereços com números diferentes no mesmo logradouro '
