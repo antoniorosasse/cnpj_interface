@@ -1272,7 +1272,8 @@
             credentials: 'same-origin'
         }).then(function (r) { return r.json(); }).then(function (payload) {
             var itens = (payload.pontos || []).filter(function (item) {
-                return Math.round(Number(item.lat) / b) === grupo.glat
+                return dentroRaioBusca(Number(item.lat), Number(item.lon))
+                    && Math.round(Number(item.lat) / b) === grupo.glat
                     && Math.round(Number(item.lon) / b) === grupo.glon;
             });
             if (!itens.length) {
