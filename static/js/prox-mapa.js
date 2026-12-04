@@ -590,6 +590,13 @@
         });
     }
 
+    function arredondarCelula(valor) {
+        // PostgreSQL round() arredonda .5 para longe do zero; Math.round()
+        // arredonda -x.5 para cima. Em coordenada negativa isso tirava uma
+        // empresa da borda da celula e o painel mostrava 12 de 13.
+        return valor < 0 ? -Math.round(-valor) : Math.round(valor);
+    }
+
     function dentroRaioBusca(lat, lon) {
         if (!dados.origem || dados.origem.lat === undefined || !dados.raio) return true;
         return distanciaKm(Number(dados.origem.lat), Number(dados.origem.lon),
@@ -1273,8 +1280,8 @@
         }).then(function (r) { return r.json(); }).then(function (payload) {
             var itens = (payload.pontos || []).filter(function (item) {
                 return dentroRaioBusca(Number(item.lat), Number(item.lon))
-                    && Math.round(Number(item.lat) / b) === grupo.glat
-                    && Math.round(Number(item.lon) / b) === grupo.glon;
+                    && arredondarCelula(Number(item.lat) / b) === grupo.glat
+                    && arredondarCelula(Number(item.lon) / b) === grupo.glon;
             });
             if (!itens.length) {
                 aviso('Não foi possível abrir as empresas deste grupo.');
