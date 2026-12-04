@@ -2026,7 +2026,8 @@ def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
                                     situacao=None, matrizes=False,
                                     faixas_cnae=None, cnaes=None, uf=None,
                                     origem_lat=None, origem_lon=None,
-                                    raio_busca=None, limite=300):
+                                    raio_busca=None, dt_ini_antes_de=None,
+                                    capital_min=None, limite=300):
     """Empresas de uma celula do mapa filtrado, usando endereco quando existe.
 
     A bbox da tabela de pontos e usada apenas para achar candidatos baratos;
@@ -2061,6 +2062,20 @@ def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
         partes.append('p.cnae_subclasse = ANY(%(cnaes)s)')
     if partes:
         filtros_p.append('(' + ' OR '.join(partes) + ')')
+    joins = []
+    if dt_ini_antes_de is not None or capital_min is not None:
+        joins.append('JOIN c_estabelecimentos e_grp ON '
+                     'e_grp.cnpj_basico = substr(p.cnpj_completo, 1, 8) '
+                     'AND e_grp.cnpj_ordem = substr(p.cnpj_completo, 9, 4) '
+                     'AND e_grp.cnpj_dv = substr(p.cnpj_completo, 13, 2)')
+    if capital_min is not None:
+        joins.append('JOIN c_empresas emp_grp ON '
+                     'emp_grp.cnpj_basico = e_grp.cnpj_basico')
+        params['capital_min'] = float(capital_min)
+        filtros_p.append('emp_grp.capital_social >= %(capital_min)s')
+    if dt_ini_antes_de is not None:
+        params['dt_ini_antes_de'] = dt_ini_antes_de
+        filtros_p.append('e_grp.dt_ini <= %(dt_ini_antes_de)s')
     filtros_p.append('p.latitude BETWEEN %(p_lat_min)s AND %(p_lat_max)s '
                      'AND p.longitude BETWEEN %(p_lon_min)s AND %(p_lon_max)s')
     coord = 'COALESCE(g.latitude, p.latitude)'
@@ -2080,6 +2095,7 @@ def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
             ')) <= %(raio_busca)s')
     where_p = ' AND '.join(filtros_p)
     where = ' AND '.join(filtros)
+    joins_sql = ' '.join(joins)
     cur.execute(f"""
         WITH cand AS MATERIALIZED (
             SELECT p.cnpj_completo,
@@ -2089,6 +2105,7 @@ def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
               FROM c_mapa_pontos_cnae p
               LEFT JOIN c_estab_geo g
                 ON g.cnpj_completo = p.cnpj_completo::text
+              {joins_sql}
              WHERE {where_p}
         ), sel AS MATERIALIZED (
             SELECT c.cnpj_completo, c.latitude, c.longitude, c.geo_precisao
@@ -2141,7 +2158,8 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
                                 grid, situacao=None, matrizes=False,
                                 faixas_cnae=None, cnaes=None, uf=None,
                                 origem_lat=None, origem_lon=None,
-                                raio_busca=None, limite=1000):
+                                raio_busca=None, dt_ini_antes_de=None,
+                                capital_min=None, limite=1000):
     """Grupos pre-agregados dos filtros na area visivel do mapa.
 
     A tabela c_mapa_pontos_cnae guarda o centro do CEP quando o endereco nao
@@ -2176,6 +2194,20 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
         partes.append('p.cnae_subclasse = ANY(%(cnaes)s)')
     if partes:
         filtros_p.append('(' + ' OR '.join(partes) + ')')
+    joins = []
+    if dt_ini_antes_de is not None or capital_min is not None:
+        joins.append('JOIN c_estabelecimentos e_grp ON '
+                     'e_grp.cnpj_basico = substr(p.cnpj_completo, 1, 8) '
+                     'AND e_grp.cnpj_ordem = substr(p.cnpj_completo, 9, 4) '
+                     'AND e_grp.cnpj_dv = substr(p.cnpj_completo, 13, 2)')
+    if capital_min is not None:
+        joins.append('JOIN c_empresas emp_grp ON '
+                     'emp_grp.cnpj_basico = e_grp.cnpj_basico')
+        params['capital_min'] = float(capital_min)
+        filtros_p.append('emp_grp.capital_social >= %(capital_min)s')
+    if dt_ini_antes_de is not None:
+        params['dt_ini_antes_de'] = dt_ini_antes_de
+        filtros_p.append('e_grp.dt_ini <= %(dt_ini_antes_de)s')
     filtros_p.append('p.latitude BETWEEN %(p_lat_min)s AND %(p_lat_max)s '
                      'AND p.longitude BETWEEN %(p_lon_min)s AND %(p_lon_max)s')
     coord_sql = 'COALESCE(g.latitude, p.latitude)'
@@ -2194,6 +2226,7 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
             f')) <= %(raio_busca)s')
     where_p = ' AND '.join(filtros_p)
     where = ' AND '.join(filtros)
+    joins_sql = ' '.join(joins)
     cur.execute(f"""
         WITH cand AS MATERIALIZED (
             SELECT p.cnpj_completo,
@@ -2202,6 +2235,7 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
               FROM c_mapa_pontos_cnae p
               LEFT JOIN c_estab_geo g
                 ON g.cnpj_completo = p.cnpj_completo::text
+              {joins_sql}
              WHERE {where_p}
         )
         SELECT round(latitude / %(grid)s)::bigint AS glat,
@@ -2211,7 +2245,9 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
           FROM cand
          WHERE {where.replace(coord_sql, 'latitude').replace(lon_sql, 'longitude')}
          GROUP BY 1, 2
-         ORDER BY n DESC
+         -- Amostra espacial deterministica: nao escolhe so as celulas mais
+         -- densas (o que amontoava os circulos no centro da cidade).
+         ORDER BY md5(glat::text || ':' || glon::text)
          LIMIT %(limite)s
     """, params)
     return [{'lat': float(r['lat']), 'lon': float(r['lon']),

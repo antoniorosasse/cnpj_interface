@@ -2331,6 +2331,9 @@ def proximidade_mapa_grupo_filtrado(request):
                 origem_lat=(origem_lat if raio_busca > 0 else None),
                 origem_lon=(origem_lon if raio_busca > 0 else None),
                 raio_busca=(raio_busca if raio_busca > 0 else None),
+                dt_ini_antes_de=(data_ha_anos(filtros['idade'])
+                                 if filtros['idade'] else None),
+                capital_min=filtros['capital'],
                 limite=300,
             )
     except Exception:
@@ -2362,10 +2365,12 @@ def proximidade_mapa_grupos_filtrado(request):
     if filtros['erro']:
         return JsonResponse({'erro': 'filtro', 'detalhe': filtros['erro']},
                             status=400)
-    if filtros['idade'] or filtros['capital']:
-        # Esses filtros nao estao em c_mapa_pontos_cnae; o cliente cai no
-        # caminho de pontos detalhados.
-        return JsonResponse({'erro': 'filtro-complexo'}, status=400)
+    chave_cache = ('mapa-grupos-filtrado:v1:'
+                   + timezone.now().strftime('%Y-%m') + ':'
+                   + hashlib.md5(request.GET.urlencode().encode('utf-8')).hexdigest())
+    payload_cache = cache.get(chave_cache)
+    if payload_cache is not None:
+        return JsonResponse(payload_cache)
     try:
         origem_lat = float(request.GET.get('origem_lat') or 0)
         origem_lon = float(request.GET.get('origem_lon') or 0)
@@ -2386,6 +2391,9 @@ def proximidade_mapa_grupos_filtrado(request):
                 origem_lat=(origem_lat if raio_busca > 0 else None),
                 origem_lon=(origem_lon if raio_busca > 0 else None),
                 raio_busca=(raio_busca if raio_busca > 0 else None),
+                dt_ini_antes_de=(data_ha_anos(filtros['idade'])
+                                 if filtros['idade'] else None),
+                capital_min=filtros['capital'],
                 limite=3000,
             )
     except Exception:
@@ -2395,8 +2403,13 @@ def proximidade_mapa_grupos_filtrado(request):
         if conn:
             conn.close()
     total = sum(g['n'] for g in grupos)
-    return JsonResponse({'grupos': grupos, 'total': total, 'grid': grid,
-                         'filtrado': True})
+    payload = {'grupos': grupos, 'total': total, 'grid': grid,
+               'filtrado': True}
+    try:
+        cache.set(chave_cache, payload, 60 * 24 * 3600)
+    except Exception:
+        pass
+    return JsonResponse(payload)
 
 
 def proximidade_mapa_filtrado(request):
