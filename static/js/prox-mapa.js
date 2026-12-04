@@ -383,6 +383,17 @@
             permanent: true, direction: 'top', offset: [0, -12],
             className: 'prox-mapa__destaque-label'
         });
+        if (cnpjEmpresa) {
+            var urlEmpresa = '/empresa/' + encodeURIComponent(cnpjEmpresa) + '/';
+            marca.bindPopup(
+                '<div class="prox-mapa__popup"><strong>' + esc(nome || 'Empresa') +
+                '</strong><p>' + esc(cnpj(cnpjEmpresa)) + '</p>' +
+                '<a class="btn btn-sm btn-primary prox-mapa__popup-link" href="' +
+                urlEmpresa + '">Abrir ficha</a></div>');
+            marca.on('add', function () {
+                if (marca.getElement()) marca.getElement().style.cursor = 'pointer';
+            });
+        }
         marca.addTo(camadaDestaque);
         mapa.setView([lat, lon], Math.max(mapa.getZoom(), 17));
         if (el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -464,9 +475,7 @@
                 evento.preventDefault();
             });
             botao.addEventListener('click', function () {
-                campoBuscaMapa.value = nome;
-                esconderSugestoes();
-                buscarEmpresaMapa();
+                localizarSugestao(p);
             });
             sugestoesEl.appendChild(botao);
         });
@@ -478,6 +487,7 @@
         var url = '/proximidade/busca-empresa/?q=' + encodeURIComponent(termo)
             + '&lat=' + encodeURIComponent(origem[0])
             + '&lon=' + encodeURIComponent(origem[1]);
+        if (dados && dados.raio) url += '&raio=' + encodeURIComponent(dados.raio);
         return fetch(url, { headers: { 'Accept': 'application/json' },
                             credentials: 'same-origin' })
             .then(function (resp) {
@@ -512,6 +522,44 @@
         }, 250);
     }
 
+    function exibirResultadoBusca(resultado) {
+        var campo = campoBuscaMapa;
+        if (!campo) return;
+        if (!resultado) {
+            ultimaBuscaNome = '';
+            avisoBusca('Nenhuma empresa encontrada para "' + campo.value.trim()
+                + '". Tente outro nome/CNPJ ou aumente o raio do mapa.', true);
+            campo.focus();
+            return;
+        }
+        var coord = coordenadaDe(resultado);
+        var nome = resultado.razao || resultado.nome || cnpj(resultado.cnpj);
+        var k = Number(resultado.km);
+        if (!isFinite(k)) {
+            k = distanciaKm(origem[0], origem[1], Number(coord.lat), Number(coord.lon));
+        }
+        var precisao = resultado.precisao || 'cep';
+        destacarEmpresa(coord.lat, coord.lon, nome, resultado.cnpj, precisao);
+        campo.value = nome;
+        ultimaBuscaNome = nome;
+        campo.focus();
+        campo.select();
+        var msg = 'Empresa localizada: ' + nome + ' · ' + km(k);
+        if (precisao !== 'exato') {
+            msg += ' · localização aproximada (' +
+                (precisao === 'rua' ? 'referência da rua' : 'centro do CEP') + ')';
+        }
+        avisoBusca(msg, false);
+        atualizarLimparBusca();
+    }
+
+    function localizarSugestao(p) {
+        if (!p || !campoBuscaMapa) return;
+        campoBuscaMapa.value = p.razao || p.nome || cnpj(p.cnpj) || campoBuscaMapa.value;
+        esconderSugestoes();
+        exibirResultadoBusca(p);
+    }
+
     function buscarEmpresaMapa() {
         var campo = campoBuscaMapa;
         if (!campo) return;
@@ -534,39 +582,10 @@
             if (texto.indexOf(termo) !== -1) { alvo = p; break; }
         }
 
-        function concluir(resultado) {
-            if (!resultado) {
-                ultimaBuscaNome = '';
-                avisoBusca('Nenhuma empresa encontrada para "' + campo.value.trim()
-                    + '". Tente outro nome/CNPJ ou aumente o raio do mapa.', true);
-                campo.focus();
-                return;
-            }
-            var coord = coordenadaDe(resultado);
-            var nome = resultado.razao || resultado.nome || cnpj(resultado.cnpj);
-            var k = Number(resultado.km);
-            if (!isFinite(k)) {
-                k = distanciaKm(origem[0], origem[1], Number(coord.lat), Number(coord.lon));
-            }
-            var precisao = resultado.precisao || 'cep';
-            destacarEmpresa(coord.lat, coord.lon, nome, resultado.cnpj, precisao);
-            campo.value = nome;
-            ultimaBuscaNome = nome;
-            campo.focus();
-            campo.select();
-            var msg = 'Empresa localizada: ' + nome + ' · ' + km(k);
-            if (precisao !== 'exato') {
-                msg += ' · localização aproximada (' +
-                    (precisao === 'rua' ? 'referência da rua' : 'centro do CEP') + ')';
-            }
-            avisoBusca(msg, false);
-            atualizarLimparBusca();
-        }
-
-        if (alvo) { concluir(alvo); return; }
+        if (alvo) { exibirResultadoBusca(alvo); return; }
         avisoBusca('Buscando empresa…', false);
         buscarEmpresasServidor(campo.value).then(function (remotos) {
-            concluir(remotos && remotos.length ? remotos[0] : null);
+            exibirResultadoBusca(remotos && remotos.length ? remotos[0] : null);
         });
     }
 

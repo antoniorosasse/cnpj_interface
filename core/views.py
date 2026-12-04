@@ -1546,6 +1546,10 @@ def proximidade_busca_empresa(request):
         lon_origem = float(request.GET.get('lon'))
     except (TypeError, ValueError):
         lat_origem = lon_origem = None
+    try:
+        raio_filtro = float(request.GET.get('raio')) if request.GET.get('raio') else None
+    except (TypeError, ValueError):
+        raio_filtro = None
 
     def distancia_km(lat1, lon1, lat2, lon2):
         from math import radians, sin, cos, asin, sqrt
@@ -1631,8 +1635,14 @@ def proximidade_busca_empresa(request):
                         'precisao': precisao,
                     }
                     if lat_origem is not None:
-                        item['distancia_km'] = round(distancia_km(
-                            lat_origem, lon_origem, item['lat'], item['lon']), 2)
+                        dist = distancia_km(
+                            lat_origem, lon_origem, item['lat'], item['lon'])
+                        item['distancia_km'] = round(dist, 2)
+                        # A busca do mapa e a busca dentro do raio pesquisado:
+                        # nao sugere empresa de outro estado para o visitante
+                        # que esta olhando um recorte de 10 km.
+                        if raio_filtro is not None and dist > raio_filtro + 0.05:
+                            continue
                     resultados.append(item)
                 if lat_origem is not None:
                     resultados.sort(key=lambda x: x.get('distancia_km', 99999))
