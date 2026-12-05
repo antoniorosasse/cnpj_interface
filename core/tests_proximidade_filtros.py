@@ -113,6 +113,15 @@ class ProximidadeFiltrosTemplateTests(SimpleTestCase):
         self.assertIn('<select name="uf"', html)
         self.assertIn('UF (filtro do chat)', html)
 
+    def test_form_tem_os_novos_filtros(self):
+        html = self._render(lista_municipios_filtro=[
+            (8179, 'Joinville', 'SC')],
+            lista_naturezas_filtro=[(2062, 'Sociedade Limitada')])
+        for nome in ('municipio', 'simples', 'mei', 'natureza', 'porte',
+                     'capital_max', 'telefone', 'email', 'socio_pj',
+                     'sit_esp', 'filiais', 'socios_min', 'socios_max'):
+            self.assertIn(f'name="{nome}"', html)
+
     def test_situacao_inclui_ativa(self):
         html = self._render()
         trecho = html[html.index('<select name="situacao"'):html.index('</select>', html.index('<select name="situacao"'))]
@@ -144,3 +153,56 @@ class ProximidadeFiltrosTemplateTests(SimpleTestCase):
         self.assertNotIn('id="prox-mapa-densidade"', html)
         # "Ir para" fica escondido no modo filtrado
         self.assertNotIn('consulta-ir-para', html)
+
+
+class FiltrosProximidadeNovosCamposTests(SimpleTestCase):
+    """Novos filtros materializados: municipio, simples, MEI, natureza etc."""
+
+    def setUp(self):
+        self.factory = RequestFactory()
+
+    def _filtros(self, **params):
+        return filtros_proximidade(self.factory.get('/proximidade/', params))
+
+    def test_municipio_simples_mei_natureza_porte(self):
+        filtros = self._filtros(
+            municipio='8179', simples='s', mei='N', natureza='2062', porte='1')
+        self.assertTrue(filtros['filtrado'])
+        self.assertEqual(filtros['municipio'], 8179)
+        self.assertEqual(filtros['simples'], 'S')
+        self.assertEqual(filtros['mei'], 'N')
+        self.assertEqual(filtros['natureza'], 2062)
+        self.assertEqual(filtros['porte'], 1)
+        self.assertIn('município 8179', filtros['rotulo_filtros'])
+        self.assertIn('Simples: S', filtros['rotulo_filtros'])
+        self.assertIn('MEI: N', filtros['rotulo_filtros'])
+        self.assertIn('natureza jurídica 2062', filtros['rotulo_filtros'])
+
+    def test_flags_de_perfil(self):
+        filtros = self._filtros(
+            telefone='1', email='1', socio_pj='1', sit_esp='1', filiais='1')
+        self.assertTrue(filtros['telefone'])
+        self.assertTrue(filtros['email'])
+        self.assertTrue(filtros['socio_pj'])
+        self.assertTrue(filtros['sit_esp'])
+        self.assertTrue(filtros['filiais'])
+        self.assertIn('com telefone', filtros['rotulo_filtros'])
+        self.assertIn('com filiais', filtros['rotulo_filtros'])
+
+    def test_socios_intervalo_invertido(self):
+        filtros = self._filtros(socios_min='5', socios_max='2')
+        self.assertEqual(filtros['socios_min'], 2)
+        self.assertEqual(filtros['socios_max'], 5)
+        self.assertIn('sócios 2..5', filtros['rotulo_filtros'])
+
+    def test_capital_maximo(self):
+        filtros = self._filtros(capital_max='1.000.000')
+        self.assertEqual(filtros['capital_max'], 1000000.0)
+        self.assertIn('capital até R$ 1.000.000', filtros['rotulo_filtros'])
+
+    def test_sem_parametros_nao_marca_filtrado(self):
+        filtros = self._filtros()
+        self.assertFalse(filtros['filtrado'])
+        self.assertIsNone(filtros['municipio'])
+        self.assertIsNone(filtros['socios_min'])
+        self.assertEqual(filtros['simples'], '')
