@@ -1819,9 +1819,12 @@ def buscar_proximos_pontos_cnae(cur, latitude, longitude, raio_km,
         filtros.append('p.cd_sit_cadastro = %(situacao)s')
     if matrizes:
         filtros.append('p.cd_matriz_filial = 1')
+    # A UF fica FORA do WHERE do CTE de candidatos. Se ela entra no mesmo
+    # WHERE do CNAE, o planner escolhe o indice (uf,latitude,longitude) e
+    # varre o bbox inteiro (ex.: transporte em Curitiba levava ~100 s). O
+    # filtro de UF e aplicado no COUNT e no SELECT externo.
     if uf:
         params['uf'] = str(uf).strip().upper()[:2]
-        filtros.append('p.uf = %(uf)s')
     partes = []
     for i, (a, b) in enumerate(faixas):
         params[f'a{i}'] = a
@@ -1834,23 +1837,15 @@ def buscar_proximos_pontos_cnae(cur, latitude, longitude, raio_km,
         filtros.append('(' + ' OR '.join(partes) + ')')
     filtros.extend(filtros_extras_pontos(extras, params))
 
-    precisa_estab = dt_ini_antes_de is not None or capital_min is not None
+    precisa_estab = False
     join_estab = ''
-    if precisa_estab:
-        join_estab = (
-            ' JOIN c_estabelecimentos e '
-            'ON e.cnpj_basico = substr(p.cnpj_completo, 1, 8) '
-            'AND e.cnpj_ordem = substr(p.cnpj_completo, 9, 4) '
-            'AND e.cnpj_dv = substr(p.cnpj_completo, 13, 2)')
-        if dt_ini_antes_de is not None:
-            params['dt_ini_antes_de'] = dt_ini_antes_de
-            filtros.append('e.dt_ini < %(dt_ini_antes_de)s')
-        if capital_min is not None:
-            params['capital_min'] = float(capital_min)
-            filtros.append(
-                'EXISTS (SELECT 1 FROM c_empresas emp2 '
-                'WHERE emp2.cnpj_basico = p.cnpj_completo::char(14) '
-                'AND emp2.capital_social > %(capital_min)s)')
+    # dt_ini e capital_social ja estao materializados na tabela de pontos.
+    if dt_ini_antes_de is not None:
+        params['dt_ini_antes_de'] = dt_ini_antes_de
+        filtros.append('p.dt_ini < %(dt_ini_antes_de)s')
+    if capital_min is not None:
+        params['capital_min'] = float(capital_min)
+        filtros.append('p.capital_social > %(capital_min)s')
     hav = ('6371 * 2 * asin(sqrt(power(sin(radians((p.latitude - %(lat)s) / 2)), 2)'
            ' + cos(radians(%(lat)s)) * cos(radians(p.latitude))'
            ' * power(sin(radians((p.longitude - %(lon)s) / 2)), 2)))')
@@ -1870,7 +1865,7 @@ def buscar_proximos_pontos_cnae(cur, latitude, longitude, raio_km,
             depois = None
     base = f"""
         WITH pontos AS MATERIALIZED (
-            SELECT p.cnpj_completo, p.latitude, p.longitude, {hav} AS km
+            SELECT p.cnpj_completo, p.latitude, p.longitude, p.uf, {hav} AS km
               FROM c_mapa_pontos_cnae p {join_estab}
              WHERE {where}
                AND p.latitude BETWEEN %(lat_min)s AND %(lat_max)s
@@ -1886,7 +1881,9 @@ def buscar_proximos_pontos_cnae(cur, latitude, longitude, raio_km,
                     if k not in ('depois_km', 'depois_cnpj')}
     params_count['limite'] = 10 ** 9
     base_count = base.replace(cursor_sql, '') if cursor_sql else base
-    cur.execute(base_count + 'SELECT count(*) AS total FROM pontos', params_count)
+    where_uf = ' WHERE uf = %(uf)s' if uf else ''
+    cur.execute(base_count + f'SELECT count(*) AS total FROM pontos{where_uf}',
+                params_count)
     total = int(cur.fetchone()['total'] or 0)
     cur.execute(base + f"""
         SELECT e.cnpj_basico || e.cnpj_ordem || e.cnpj_dv AS cnpj_completo,
@@ -1914,6 +1911,7 @@ def buscar_proximos_pontos_cnae(cur, latitude, longitude, raio_km,
           JOIN c_empresas emp ON emp.cnpj_basico = e.cnpj_basico
           LEFT JOIN c_municipios_geo mg ON mg.cd_municipio = e.municipio
           LEFT JOIN c_cnaes cn ON cn.cnae = e.cnae_principal
+         {'WHERE p.uf = %(uf)s' if uf else ''}
          ORDER BY p.km, p.cnpj_completo
          LIMIT %(limite)s
     """, params)
