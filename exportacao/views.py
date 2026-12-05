@@ -660,6 +660,14 @@ def _exportar_chat_proximidade(request, alvo, formato, maximo):
         'capital_min': plano_salvo.get('capital_min'),
         'limite': maximo,
     }
+    # Reexecuta a consulta com os filtros de perfil que o Chat resolveu.
+    for campo in (
+        'municipio', 'simples', 'mei', 'natureza_juridica', 'porte',
+        'com_telefone', 'com_email', 'socio_pj', 'situacao_especial',
+        'com_filiais', 'socios_min', 'socios_max', 'capital_max',
+    ):
+        if campo in plano_salvo:
+            plano[campo] = plano_salvo[campo]
     resultado = consultar_proximidade(plano, limite_max=maximo)
     if not resultado.get('ok'):
         return render(request, 'exportacao/bloqueado.html', {

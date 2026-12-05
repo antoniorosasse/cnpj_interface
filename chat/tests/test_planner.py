@@ -77,6 +77,92 @@ class NormalizarPlanoTests(SimpleTestCase):
         self.assertEqual(plano['intencao'], 'sql')
 
 
+class FiltrosPerfilTests(SimpleTestCase):
+    """normalizar_plano: filtros de perfil do caminho de proximidade."""
+
+    def test_normaliza_formatos_tolerantes(self):
+        plano = planner.normalizar_plano({
+            'intencao': 'proximidade',
+            'municipio': 'Joinville/SC',
+            'simples': 'sim',
+            'mei': 'NÃO',
+            'natureza_juridica': '  sociedade limitada  ',
+            'porte': 'micro empresa',
+            'com_telefone': 'sim',
+            'com_email': 0,
+            'socio_pj': True,
+            'situacao_especial': 'false',
+            'com_filiais': '1',
+            'socios_min': '5',
+            'socios_max': 2,
+        })
+        self.assertEqual(plano['municipio'], 'Joinville')
+        self.assertEqual(plano['uf'], 'SC')
+        self.assertEqual(plano['simples'], 'S')
+        self.assertEqual(plano['mei'], 'N')
+        self.assertEqual(plano['natureza_juridica'], 'sociedade limitada')
+        self.assertEqual(plano['porte'], 'ME')
+        self.assertTrue(plano['com_telefone'])
+        self.assertFalse(plano['com_email'])
+        self.assertTrue(plano['socio_pj'])
+        self.assertFalse(plano['situacao_especial'])
+        self.assertTrue(plano['com_filiais'])
+        # min/max invertidos sao ordenados
+        self.assertEqual(plano['socios_min'], 2)
+        self.assertEqual(plano['socios_max'], 5)
+
+    def test_defaults_dos_filtros_de_perfil(self):
+        plano = planner.normalizar_plano({})
+        for campo in ('municipio', 'natureza_juridica', 'porte',
+                      'simples', 'mei', 'socios_min', 'socios_max'):
+            self.assertIsNone(plano[campo], campo)
+        for campo in ('com_telefone', 'com_email', 'socio_pj',
+                      'situacao_especial', 'com_filiais'):
+            self.assertFalse(plano[campo], campo)
+
+    def test_uf_explicita_prevalece_sobre_a_do_municipio(self):
+        plano = planner.normalizar_plano({
+            'municipio': 'Joinville/SC', 'uf': 'pr'})
+        self.assertEqual(plano['municipio'], 'Joinville')
+        self.assertEqual(plano['uf'], 'PR')
+
+    def test_municipio_com_hifen_e_sem_uf(self):
+        self.assertEqual(
+            planner.normalizar_plano({'municipio': 'Joinville - SC'})
+            ['municipio'],
+            'Joinville')
+        plano = planner.normalizar_plano({'municipio': 'Joinville'})
+        self.assertEqual(plano['municipio'], 'Joinville')
+        self.assertIsNone(plano['uf'])
+
+    def test_porte_invalido_e_mei_nao_vira_me(self):
+        plano = planner.normalizar_plano(
+            {'porte': 'MEI', 'simples': 'talvez', 'socios_min': 'muitos'})
+        self.assertIsNone(plano['porte'])
+        self.assertIsNone(plano['simples'])
+        self.assertIsNone(plano['socios_min'])
+
+    def test_porte_por_codigo(self):
+        for bruto, esperado in (('1', 'ME'), (3, 'EPP'), ('5', 'DEMAIS'),
+                                ('DEMAIS', 'DEMAIS')):
+            self.assertEqual(
+                planner.normalizar_plano({'porte': bruto})['porte'],
+                esperado, bruto)
+
+    def test_natureza_numerica_continua_texto(self):
+        # o contrato e' texto; codigo numerico vira string (a camada de
+        # proximidade aceita "2062"/"206-2" e resolve em c_naturezas)
+        plano = planner.normalizar_plano({'natureza_juridica': 2062})
+        self.assertEqual(plano['natureza_juridica'], '2062')
+
+    def test_system_prompt_lista_os_campos_novos(self):
+        for campo in ('"municipio"', '"simples"', '"mei"',
+                      '"natureza_juridica"', '"porte"', '"com_telefone"',
+                      '"com_email"', '"socio_pj"', '"situacao_especial"',
+                      '"com_filiais"', '"socios_min"', '"socios_max"'):
+            self.assertIn(campo, planner.SYSTEM_PROMPT)
+
+
 class PlanejarTests(SimpleTestCase):
     """planejar: chama o LLM, extrai JSON e devolve plano normalizado."""
 
@@ -100,6 +186,44 @@ class PlanejarTests(SimpleTestCase):
         self.assertEqual(resultado['intencao'], 'proximidade')
         self.assertEqual(resultado['plano']['raio_km'], 5)
         self.assertEqual(resultado['plano']['origem'], 'Av. Paulista')
+
+    def test_plano_com_filtros_de_perfil(self):
+        resposta = json.dumps({
+            'intencao': 'proximidade',
+            'origem': 'Curitiba/PR',
+            'usar_contexto': False,
+            'raio_km': 20,
+            'atividades': ['transportadoras'],
+            'situacao': 'todas',
+            'uf': 'PR',
+            'municipio': 'Curitiba/PR',
+            'simples': 'S',
+            'mei': None,
+            'natureza_juridica': 'sociedade limitada',
+            'porte': 'EPP',
+            'com_telefone': True,
+            'com_email': False,
+            'socio_pj': False,
+            'situacao_especial': True,
+            'com_filiais': True,
+            'socios_min': 2,
+            'socios_max': None,
+        })
+        with patch(ALVO_LLM, return_value=resposta):
+            resultado = planner.planejar(
+                'Transportadoras num raio de 20 km de Curitiba/PR')
+        self.assertTrue(resultado['ok'])
+        plano = resultado['plano']
+        self.assertEqual(plano['municipio'], 'Curitiba')
+        self.assertEqual(plano['uf'], 'PR')
+        self.assertEqual(plano['simples'], 'S')
+        self.assertEqual(plano['natureza_juridica'], 'sociedade limitada')
+        self.assertEqual(plano['porte'], 'EPP')
+        self.assertTrue(plano['com_telefone'])
+        self.assertTrue(plano['situacao_especial'])
+        self.assertTrue(plano['com_filiais'])
+        self.assertEqual(plano['socios_min'], 2)
+        self.assertIsNone(plano['socios_max'])
 
     def test_llm_fora_do_ar(self):
         from chat.services.llm_client import LLMError
