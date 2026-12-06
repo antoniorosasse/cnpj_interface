@@ -162,3 +162,73 @@ cnpj_interface  f2755d8 test(filtros): blocos de teste dos novos filtros de perf
 ProjetoCargaDados 72a7a8e fix(publicacao): colunas novas antes do restore
 Projetos        5ba5385 docs: recuperacao da publicacao dos pontos
 ```
+
+---
+
+# Addendum — análise de B6, C1 e C8 (06/12/2026)
+
+## Diagnóstico
+
+### B6 — agregação por município
+
+O plano usava `Index Only Scan` em
+`idx_estab_uf_mun_cnae_matriz`, mas fazia **570.698 heap fetches** porque as
+páginas de `c_estabelecimentos` ainda não estavam all-visible depois da carga.
+Isso levava ~28 s.
+
+### C1 — capital > R$ 1 milhão em SC
+
+O plano começava pelo índice de capital de `c_empresas` e fazia lookup
+aleatório em `c_estabelecimentos`; eram ~13 mil buscas por CNPJ, cada uma
+trazendo a linha inteira do heap.
+
+### C8 — metalúrgicas de SC por capital
+
+O plano varria o índice de CNAE (42.838 linhas) e fazia um lookup de
+`c_empresas` por linha. O custo estava no heap fetch aleatório das duas
+tabelas.
+
+## Alternativas avaliadas
+
+1. **Só reescrever o SQL** para materializar a lista de CNPJs antes do join:
+   reduz o custo, mas não elimina o heap fetch e exige mexer no gerador para
+   cada padrão de pergunta.
+2. **Só VACUUM**: resolve B6, mas não C1/C8.
+3. **Índices de cobertura** nas duas tabelas + VACUUM: melhor resultado e
+   beneficia qualquer SQL que faça lookup por `cnpj_basico`.
+
+## Implementação feita — somente no banco local
+
+Arquivo: `ProjetoCargaDados/scripts/indices_chat_performance.sql`
+
+```sql
+CREATE INDEX idx_empresas_cnpj_capital_razao
+  ON c_empresas (cnpj_basico)
+  INCLUDE (capital_social, razao_social);
+
+CREATE INDEX idx_estab_cnpj_cover
+  ON c_estabelecimentos (cnpj_basico)
+  INCLUDE (cnpj_ordem, cnpj_dv, uf, cd_matriz_filial,
+           nm_fantasia, municipio, cnae_principal);
+
+VACUUM (ANALYZE) c_estabelecimentos;
+ANALYZE c_empresas;
+```
+
+## Resultado local
+
+| Caso | Antes | Depois |
+|---|---:|---:|
+| B6 | ~28 s / timeout | **0,33 s** |
+| C1 | ~26 s / timeout | **0,17 s** |
+| C8 | ~41 s / timeout | **0,63 s** |
+
+## Produção
+
+Nada foi aplicado em produção nesta etapa. A VPS continua com os índices
+anteriores; os três casos só devem ser liberados depois de:
+
+1. aprovar a criação dos dois índices de cobertura;
+2. rodar em janela de manutenção;
+3. rodar `VACUUM (ANALYZE)` em `c_estabelecimentos`;
+4. repetir B6/C1/C8 e comparar tempos.
