@@ -22,6 +22,18 @@ if not SECRET_KEY:
 DEBUG = os.getenv('DEBUG', 'False') == 'True'
 ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
 
+# ==================== MANUTENCAO ====================
+# Ativacao por ambiente (MANUTENCAO_ATIVA=1) ou pelo arquivo indicado em
+# MANUTENCAO_ARQUIVO (padrao: BASE_DIR/MANUTENCAO, criado/removido sem deploy).
+# A pagina fica em core/templates/core/manutencao.html.
+MANUTENCAO_ATIVA = os.getenv('MANUTENCAO_ATIVA', '').strip().lower() in (
+    '1', 'true', 'sim', 'yes', 'on')
+MANUTENCAO_ARQUIVO = Path(os.getenv('MANUTENCAO_ARQUIVO',
+                                     str(BASE_DIR / 'MANUTENCAO')))
+MANUTENCAO_PAGINA = Path(os.getenv('MANUTENCAO_PAGINA',
+                                   str(BASE_DIR / 'core' / 'templates'
+                                       / 'core' / 'manutencao.html')))
+
 # ==================== PAGINA INICIAL DO PRODUTO (landing) ====================
 # O "Inicio" do menu e a marca (core/base.html) apontam para a landing
 # comercial, servida por este proprio app na raiz do dominio (desde 23/11/2026);
@@ -143,6 +155,8 @@ CACHES = {
 # ==================== MIDDLEWARE DE CACHE ====================
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    # Pagina de manutencao: ativada pelo arquivo MANUTENCAO na raiz.
+    'core.maintenance.ManutencaoMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     # Cache de pagina DESABILITADO: atrapalha paginas dinamicas (chat)
     #'django.middleware.cache.UpdateCacheMiddleware',  # ← NOVO (antes do Common)

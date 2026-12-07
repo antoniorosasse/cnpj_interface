@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Em manutenção · BusqueCNPJ</title>
+  <style>
+    :root {
+      --teal-900: #04211d;
+      --teal-800: #073c36;
+      --teal-700: #0f766e;
+      --teal-500: #14b8a6;
+      --teal-200: #b6f2e6;
+      --lime: #a3e635;
+      --amber: #f59e0b;
+      --ink: #1c2321;
+      --muted: #5e6572;
+      --paper: #f4fbf8;
+      --card: rgba(255, 255, 255, .82);
+      --line: rgba(15, 118, 110, .14);
+      --shadow: 0 24px 70px rgba(4, 33, 29, .16);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { min-height: 100%; }
+
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: clamp(20px, 4vw, 52px);
+      color: var(--ink);
+      font-family: "Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      background:
+        radial-gradient(circle at 12% 8%, rgba(163, 230, 53, .22), transparent 34rem),
+        radial-gradient(circle at 88% 18%, rgba(20, 184, 166, .18), transparent 32rem),
+        radial-gradient(circle at 50% 110%, rgba(245, 158, 11, .10), transparent 30rem),
+        linear-gradient(145deg, #f8fdfb 0%, var(--paper) 54%, #eef9f3 100%);
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: .34;
+      background-image:
+        linear-gradient(rgba(15, 118, 110, .07) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(15, 118, 110, .07) 1px, transparent 1px);
+      background-size: 46px 46px;
+      mask-image: radial-gradient(ellipse at center, #000 12%, transparent 72%);
+      -webkit-mask-image: radial-gradient(ellipse at center, #000 12%, transparent 72%);
+    }
+
+    .orb {
+      position: fixed;
+      z-index: -1;
+      border-radius: 999px;
+      filter: blur(2px);
+      pointer-events: none;
+      animation: flutuar 12s ease-in-out infinite;
+    }
+
+    .orb--1 {
+      width: 210px; height: 210px;
+      top: -68px; right: -54px;
+      background: linear-gradient(145deg, rgba(20, 184, 166, .24), rgba(163, 230, 53, .16));
+    }
+
+    .orb--2 {
+      width: 150px; height: 150px;
+      left: -42px; bottom: 8%;
+      background: linear-gradient(145deg, rgba(245, 158, 11, .14), rgba(20, 184, 166, .10));
+      animation-delay: -5s;
+    }
+
+    .card {
+      position: relative;
+      width: min(680px, 100%);
+      padding: clamp(30px, 5vw, 58px);
+      border: 1px solid var(--line);
+      border-radius: 30px;
+      background: var(--card);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      overflow: hidden;
+      animation: entrar .7s cubic-bezier(.2, .8, .2, 1) both;
+    }
+
+    .card::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto auto 0;
+      width: 100%;
+      height: 5px;
+      background: linear-gradient(90deg, var(--teal-700), var(--teal-500) 48%, var(--lime) 76%, var(--amber));
+    }
+
+    .card::after {
+      content: "";
+      position: absolute;
+      width: 230px;
+      height: 230px;
+      right: -120px;
+      bottom: -150px;
+      border-radius: 50%;
+      border: 1px solid rgba(15, 118, 110, .10);
+      box-shadow: 0 0 0 22px rgba(15, 118, 110, .035), 0 0 0 46px rgba(15, 118, 110, .025);
+      pointer-events: none;
+    }
+
+    .brand {
+      display: flex;
+      width: fit-content;
+      align-items: center;
+      gap: 15px;
+      text-decoration: none;
+      color: var(--teal-900);
+    }
+
+    .brand-mark {
+      width: 62px;
+      height: 62px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      border-radius: 18px;
+      background: linear-gradient(145deg, #0f766e 5%, #14b8a6 58%, #2dd4bf 100%);
+      box-shadow: 0 12px 24px rgba(15, 118, 110, .24);
+    }
+
+    .brand-mark svg { width: 52px; height: 52px; display: block; }
+
+    .brand-text { display: flex; flex-direction: column; gap: 3px; }
+
+    .brand-name {
+      font-size: clamp(1.42rem, 3vw, 1.75rem);
+      line-height: 1.05;
+      font-weight: 800;
+      letter-spacing: -.045em;
+    }
+
+    .brand-name__cnpj { color: var(--teal-700); }
+
+    .brand-tag {
+      color: var(--muted);
+      font-size: .76rem;
+      font-weight: 600;
+      letter-spacing: .015em;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      margin: 34px 0 18px;
+      padding: 8px 13px;
+      border: 1px solid rgba(245, 158, 11, .26);
+      border-radius: 999px;
+      background: rgba(245, 158, 11, .09);
+      color: #8a4b06;
+      font-size: .72rem;
+      font-weight: 800;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .badge-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--amber);
+      box-shadow: 0 0 0 5px rgba(245, 158, 11, .14);
+      animation: pulsar 2s ease-in-out infinite;
+    }
+
+    h1 {
+      max-width: 540px;
+      margin: 0;
+      color: var(--teal-900);
+      font-size: clamp(2.1rem, 6vw, 3.7rem);
+      line-height: 1.02;
+      letter-spacing: -.06em;
+      font-weight: 850;
+    }
+
+    h1 span { color: var(--teal-700); }
+
+    .lead {
+      max-width: 530px;
+      margin: 22px 0 0;
+      color: var(--muted);
+      font-size: clamp(1rem, 2vw, 1.12rem);
+      line-height: 1.7;
+    }
+
+    .status {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 13px;
+      align-items: start;
+      margin-top: 30px;
+      padding: 17px 18px;
+      border: 1px solid var(--line);
+      border-radius: 17px;
+      background: rgba(244, 251, 248, .85);
+    }
+
+    .status-icon {
+      width: 38px;
+      height: 38px;
+      display: grid;
+      place-items: center;
+      border-radius: 12px;
+      color: var(--teal-700);
+      background: rgba(20, 184, 166, .12);
+    }
+
+    .status-icon svg { width: 20px; height: 20px; }
+
+    .status-title {
+      margin: 1px 0 3px;
+      color: var(--teal-900);
+      font-size: .88rem;
+      font-weight: 800;
+      letter-spacing: .01em;
+    }
+
+    .status-text {
+      margin: 0;
+      color: var(--muted);
+      font-size: .86rem;
+      line-height: 1.55;
+    }
+
+    .divider {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin: 30px 0 20px;
+      color: #82938c;
+      font-size: .72rem;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+
+    .divider::before, .divider::after {
+      content: "";
+      height: 1px;
+      flex: 1;
+      background: linear-gradient(90deg, transparent, rgba(15, 118, 110, .18));
+    }
+
+    .divider::after { transform: scaleX(-1); }
+
+    .safe {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      color: #4d625b;
+      font-size: .83rem;
+      line-height: 1.5;
+    }
+
+    .safe svg { width: 17px; height: 17px; flex: 0 0 auto; color: var(--teal-700); }
+
+    .footer {
+      margin-top: 38px;
+      padding-top: 20px;
+      border-top: 1px solid rgba(15, 118, 110, .10);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px 18px;
+      color: #7b8a85;
+      font-size: .76rem;
+      line-height: 1.5;
+    }
+
+    .footer strong { color: var(--teal-700); font-weight: 800; }
+
+    @keyframes entrar {
+      from { opacity: 0; transform: translateY(14px) scale(.99); }
+      to { opacity: 1; transform: none; }
+    }
+
+    @keyframes pulsar {
+      0%, 100% { box-shadow: 0 0 0 5px rgba(245, 158, 11, .14); }
+      50% { box-shadow: 0 0 0 8px rgba(245, 158, 11, .06); }
+    }
+
+    @keyframes flutuar {
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      50% { transform: translate3d(0, 16px, 0); }
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --ink: #e8f4f0;
+        --muted: #9fb8b1;
+        --paper: #071a17;
+        --card: rgba(8, 32, 28, .82);
+        --line: rgba(182, 242, 230, .16);
+        --shadow: 0 26px 80px rgba(0, 0, 0, .42);
+      }
+
+      body {
+        background:
+          radial-gradient(circle at 12% 8%, rgba(163, 230, 53, .10), transparent 34rem),
+          radial-gradient(circle at 88% 18%, rgba(20, 184, 166, .12), transparent 32rem),
+          radial-gradient(circle at 50% 110%, rgba(245, 158, 11, .06), transparent 30rem),
+          linear-gradient(145deg, #061512 0%, #071a17 58%, #0a2420 100%);
+      }
+
+      .brand, h1, .status-title { color: #f3fffb; }
+      .brand-name__cnpj, h1 span { color: var(--teal-200); }
+      .status { background: rgba(7, 60, 54, .38); }
+      .badge { color: #ffd18a; background: rgba(245, 158, 11, .10); }
+      .safe { color: #b7cbc4; }
+      .footer { color: #88a39b; }
+    }
+
+    @media (max-width: 560px) {
+      body { padding: 16px; }
+      .card { border-radius: 24px; }
+      .brand-mark { width: 52px; height: 52px; border-radius: 15px; }
+      .brand-mark svg { width: 44px; height: 44px; }
+      .badge { margin-top: 26px; }
+      .status { grid-template-columns: 1fr; }
+      .footer { display: block; }
+      .footer span { display: block; margin-top: 6px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="orb orb--1" aria-hidden="true"></div>
+  <div class="orb orb--2" aria-hidden="true"></div>
+
+  <main class="card">
+    <a class="brand" href="https://busquecnpj.com.br/" aria-label="BusqueCNPJ">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 64 64" role="presentation" focusable="false">
+          <ellipse cx="32" cy="30" rx="27" ry="11" fill="none" stroke="#A3E635" stroke-width="3.2" transform="rotate(-24 32 30)"/>
+          <path d="M32 60C32 60 9 38 9 24a23 23 0 1 1 46 0c0 14-23 36-23 36Z" fill="#0F766E"/>
+          <g fill="#FFFFFF">
+            <rect x="24" y="27" width="6" height="17" rx="1.5"/>
+            <rect x="32" y="21" width="8" height="23" rx="1.5"/>
+            <rect x="42" y="30" width="5" height="14" rx="1.5"/>
+          </g>
+          <g fill="#B6F2E6">
+            <rect x="25.5" y="30" width="1.5" height="1.5"/><rect x="28" y="30" width="1.5" height="1.5"/>
+            <rect x="25.5" y="34" width="1.5" height="1.5"/><rect x="28" y="34" width="1.5" height="1.5"/>
+            <rect x="33.5" y="25" width="1.8" height="1.8"/><rect x="36.8" y="25" width="1.8" height="1.8"/>
+            <rect x="33.5" y="29" width="1.8" height="1.8"/><rect x="36.8" y="29" width="1.8" height="1.8"/>
+            <rect x="33.5" y="33" width="1.8" height="1.8"/><rect x="36.8" y="33" width="1.8" height="1.8"/>
+            <rect x="43.5" y="33" width="1.5" height="1.5"/><rect x="43.5" y="37" width="1.5" height="1.5"/>
+          </g>
+          <circle cx="57" cy="17" r="3.6" fill="#F59E0B"/>
+          <circle cx="9" cy="48" r="2.6" fill="#A3E635"/>
+        </svg>
+      </span>
+      <span class="brand-text">
+        <span class="brand-name">Busque<span class="brand-name__cnpj">CNPJ</span></span>
+        <span class="brand-tag">Prospecção B2B inteligente</span>
+      </span>
+    </a>
+
+    <div class="badge"><span class="badge-dot" aria-hidden="true"></span> Manutenção programada</div>
+
+    <h1>Estamos cuidando<br><span>de cada detalhe.</span></h1>
+
+    <p class="lead">
+      O BusqueCNPJ está em manutenção para uma atualização importante.
+      Estamos preparando a plataforma para entregar consultas ainda mais
+      rápidas, completas e confiáveis.
+    </p>
+
+    <div class="status">
+      <span class="status-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v4.8l3.1 1.8"/>
+        </svg>
+      </span>
+      <div>
+        <p class="status-title">Voltamos em breve</p>
+        <p class="status-text">
+          A atualização está em andamento. Nenhuma consulta ou dado foi perdido.
+        </p>
+      </div>
+    </div>
+
+    <div class="divider">Segurança e transparência</div>
+
+    <p class="safe">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3.5 19 6v5.4c0 4.3-2.9 7.5-7 9.1-4.1-1.6-7-4.8-7-9.1V6l7-2.5Z"/><path d="m9 12 2 2 4-4.5"/>
+      </svg>
+      Seus dados continuam protegidos. A base pública segue intacta.
+    </p>
+
+    <div class="footer">
+      <span><strong>BusqueCNPJ</strong> · Inteligência comercial com IA e geolocalização</span>
+      <span>© 2026 BusqueCNPJ · Todos os direitos reservados</span>
+    </div>
+  </main>
+</body>
+</html>
