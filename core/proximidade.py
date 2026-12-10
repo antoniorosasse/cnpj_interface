@@ -2150,8 +2150,7 @@ def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
                    {lon} AS longitude,
                    g.precisao AS geo_precisao
               FROM c_mapa_pontos_cnae p
-              LEFT JOIN c_estab_geo g
-                ON g.cnpj_completo = p.cnpj_completo::text
+              {join_geo}
               {joins_sql}
              WHERE {where_p}
         ), sel AS MATERIALIZED (
@@ -2206,7 +2205,8 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
                                 faixas_cnae=None, cnaes=None, uf=None,
                                 origem_lat=None, origem_lon=None,
                                 raio_busca=None, dt_ini_antes_de=None,
-                                capital_min=None, extras=None, limite=1000):
+                                capital_min=None, extras=None, limite=1000,
+                                usar_endereco=True):
     """Grupos pre-agregados dos filtros na area visivel do mapa.
 
     A tabela c_mapa_pontos_cnae guarda o centro do CEP quando o endereco nao
@@ -2230,7 +2230,9 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
         filtros_p.append('p.cd_matriz_filial = 1')
     if uf:
         params['uf'] = str(uf).strip().upper()[:2]
-        filtros_p.append('p.uf = %(uf)s')
+        # uf fica FORA da varredura do bbox: com filtro de uf o planner
+        # escolhia idx_mapa_pontos_uf_geo e varria 1,5 M linhas com heap
+        # (117 s na densidade). Aplicamos depois, sobre o resultado barato.
     partes = []
     for i, (a, b) in enumerate(faixas):
         params[f'a{i}'] = a
@@ -2254,10 +2256,20 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
     filtros_p.extend(filtros_extras_pontos(extras, params))
     filtros_p.append('p.latitude BETWEEN %(p_lat_min)s AND %(p_lat_max)s '
                      'AND p.longitude BETWEEN %(p_lon_min)s AND %(p_lon_max)s')
-    coord_sql = 'COALESCE(g.latitude, p.latitude)'
-    lon_sql = 'COALESCE(g.longitude, p.longitude)'
+    if usar_endereco:
+        coord_sql = 'COALESCE(g.latitude, p.latitude)'
+        lon_sql = 'COALESCE(g.longitude, p.longitude)'
+        join_geo = ('LEFT JOIN c_estab_geo g '
+                    'ON g.cnpj_completo = p.cnpj_completo::text')
+    else:
+        # Densidade/heat nao precisa do endereco CNEFE: o centro do CEP basta.
+        coord_sql = 'p.latitude'
+        lon_sql = 'p.longitude'
+        join_geo = ''
     filtros = [f'{coord_sql} BETWEEN %(lat_min)s AND %(lat_max)s '
                f'AND {lon_sql} BETWEEN %(lon_min)s AND %(lon_max)s']
+    if uf:
+        filtros.append('uf = %(uf)s')
     if origem_lat is not None and origem_lon is not None and raio_busca:
         params.update({'origem_lat': float(origem_lat),
                        'origem_lon': float(origem_lon),
@@ -2273,7 +2285,7 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
     joins_sql = ' '.join(joins)
     cur.execute(f"""
         WITH cand AS MATERIALIZED (
-            SELECT p.cnpj_completo,
+            SELECT p.cnpj_completo, p.uf AS uf,
                    {coord_sql} AS latitude,
                    {lon_sql} AS longitude
               FROM c_mapa_pontos_cnae p

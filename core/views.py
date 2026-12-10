@@ -1894,7 +1894,8 @@ def proximidade_mapa_celulas_filtrado(request):
                         raio_busca=(raio_busca if raio_busca > 0 else None),
                         dt_ini_antes_de=(data_ha_anos(filtros['idade'])
                                          if filtros['idade'] else None),
-                        capital_min=filtros['capital'], limite=2000)
+                        capital_min=filtros['capital'], limite=2000,
+                        usar_endereco=False)
                     linhas = grupos
                 else:
                     params = {'fator': fator, **caixa_geografica(lat, lon, raio)}

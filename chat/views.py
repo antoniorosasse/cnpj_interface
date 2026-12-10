@@ -185,8 +185,8 @@ def _contexto_geo_da_conversa(conversa):
     return None
 
 
-def _enriquecer_datas(colunas, rows):
-    """Acrescenta dt_ini/dt_sit_cadastro para as linhas de listagem.
+def _enriquecer_datas(colunas, rows, capital_min=None):
+    """Acrescenta dt_ini/dt_sit_cadastro (e capital) para as linhas de listagem.
 
     A tabela do chat mostra data de ativacao e data da situacao cadastral
     (com o tempo AA MM calculado no cliente). O SQL gerado pelo LLM nem
@@ -219,15 +219,17 @@ def _enriquecer_datas(colunas, rows):
                 params.extend(chave)
             cur.execute(
                 "SELECT e.cnpj_basico || e.cnpj_ordem || e.cnpj_dv AS cnpj_completo, "
-                "       e.dt_ini, e.dt_sit_cadastro "
+                "       e.dt_ini, e.dt_sit_cadastro, emp.capital_social "
                 "  FROM c_estabelecimentos e "
                 "  JOIN (VALUES " + valores + ") v(cnpj_basico, cnpj_ordem, cnpj_dv) "
                 "    ON e.cnpj_basico = v.cnpj_basico "
                 "   AND e.cnpj_ordem = v.cnpj_ordem "
-                "   AND e.cnpj_dv = v.cnpj_dv",
+                "   AND e.cnpj_dv = v.cnpj_dv "
+                "  LEFT JOIN c_empresas emp ON emp.cnpj_basico = e.cnpj_basico",
                 params)
             for r in cur.fetchall():
-                dados[r[0]] = {'dt_ini': r[1], 'dt_sit_cadastro': r[2]}
+                dados[r[0]] = {'dt_ini': r[1], 'dt_sit_cadastro': r[2],
+                               'capital_social': r[3]}
     except Exception:
         logger.exception('Falha ao enriquecer datas do resultado do chat')
     finally:
@@ -239,15 +241,19 @@ def _enriquecer_datas(colunas, rows):
 
     if not dados:
         return colunas, rows
-    for coluna in ('dt_ini', 'dt_sit_cadastro'):
+    extras_colunas = ['dt_ini', 'dt_sit_cadastro']
+    if capital_min is not None:
+        extras_colunas.append('capital_social')
+    for coluna in extras_colunas:
         if coluna not in colunas:
             colunas.append(coluna)
     for row in rows:
         digitos = re.sub(r'\D', '', str(row.get('cnpj_completo') or ''))
-        datas = dados.get(digitos)
-        if datas:
-            row['dt_ini'] = datas['dt_ini']
-            row['dt_sit_cadastro'] = datas['dt_sit_cadastro']
+        dados_linha = dados.get(digitos)
+        if not dados_linha:
+            continue
+        for nome in extras_colunas:
+            row[nome] = dados_linha[nome]
     return colunas, rows
 
 
@@ -255,7 +261,8 @@ def _resposta_proximidade(cid, pergunta, consulta):
     """Salva as mensagens e devolve o JSON da consulta de proximidade."""
     if consulta.get('ok'):
         consulta['colunas'], consulta['rows'] = _enriquecer_datas(
-            consulta.get('colunas'), consulta.get('rows'))
+            consulta.get('colunas'), consulta.get('rows'),
+            capital_min=(consulta.get('filtros') or {}).get('capital_min'))
         repo.adicionar_mensagem(cid, 'user', pergunta)
         repo.adicionar_mensagem(
             cid,
