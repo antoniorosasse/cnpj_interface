@@ -618,25 +618,26 @@ REGRAS DE OURO:
      capital ou idade: isso estoura o timeout em listas grandes.
    - Fora de ordenacao explicita, mantenha a regra 9 (sem ORDER BY).
    - ORDENAR POR CAPITAL SOCIAL (ex.: "ordene as metalurgicas de SC por
-     capital"): NAO faca JOIN c_empresas + ORDER BY direto - medido
-     27 s. Filtre primeiro os cnpj_basico numa subquery com OFFSET 0
-     (impede o planner de juntar tudo) e so' depois junte c_empresas:
-       SELECT a.cnpj_basico,
-              a.cnpj_basico || a.cnpj_ordem || a.cnpj_dv AS cnpj_completo,
-              emp.razao_social, emp.capital_social, m.municipio, a.uf,
-              a.cnae_principal
-       FROM (
+     capital"): NAO faca JOIN direto + ORDER BY (medido 29 s) e NAO use
+     subquery com OFFSET 0 (o planner do PG 18 ignora; medido 29 s).
+     Use uma CTE MATERIALIZED com o filtro de c_estabelecimentos e so'
+     depois junte c_empresas:
+       WITH a AS MATERIALIZED (
            SELECT e.cnpj_basico, e.cnpj_ordem, e.cnpj_dv, e.municipio,
                   e.uf, e.cnae_principal
            FROM c_estabelecimentos e
            WHERE e.cd_matriz_filial = 1 AND e.uf = 'SC'
              AND e.cnae_principal BETWEEN 2400000 AND 2599999
-           OFFSET 0
-       ) a
+       )
+       SELECT a.cnpj_basico,
+              a.cnpj_basico || a.cnpj_ordem || a.cnpj_dv AS cnpj_completo,
+              emp.razao_social, emp.capital_social, m.municipio, a.uf,
+              a.cnae_principal
+       FROM a
        JOIN c_empresas emp ON emp.cnpj_basico = a.cnpj_basico
        LEFT JOIN c_municipios m ON m.cd_municipio = a.municipio
        ORDER BY emp.capital_social DESC LIMIT 100
-     Medido em 28/11/2026: 27 s (JOIN direto) x 1,3 s (subquery OFFSET 0).
+     Medido em 09/12/2026: 29 s (JOIN direto e OFFSET 0) x 0,76 s (CTE).
 
 FILTROS COMBINADOS (CNAE + CIDADE/UF) - CRITICO:
 - Quando a pergunta tiver CNAE (ou busca semantica) E cidade/UF,
@@ -960,6 +961,29 @@ def _remover_order_by_nao_pedido(sql, pergunta):
     return sql[:pos].rstrip()
 
 
+RE_ORDEM_PEDIDA = re.compile(
+    r'(?i)\b(ordene|ordenar|ordenad[oa]|maiores|menores|ranking|'
+    r'top\s*\d+|primeir[oa]s|ultim[oa]s)\b')
+RE_ORDEM_CAPITAL_FINAL = re.compile(
+    r'(?is)\s+ORDER\s+BY\s+(?:[a-z_]+\.[a-z_]+|capital_social)'
+    r'\s+DESC\s*(?:,[^;]*?)?(?=\s+LIMIT\s+\d+\s*$)')
+
+
+def _remover_ordem_capital_implicita(sql, pergunta):
+    """Tira ORDER BY capital que o LLM poe sem a pergunta pedir ordem.
+
+    Com ORDER BY o planner junta as 172 mil linhas de UF+CNAE antes de
+    aplicar o LIMIT (A5: 15,7 s). Sem ORDER BY o LIMIT para no 100o match
+    (medido: 0,51 s). Se a pergunta pedir ordem, nao mexe.
+    """
+    if not sql or _pergunta_pediu_ordem(pergunta):
+        return sql
+    novo = RE_ORDEM_CAPITAL_FINAL.sub(' ', sql)
+    if novo != sql:
+        logger.info('ORDER BY capital implicito removido (early stop no LIMIT)')
+    return novo
+
+
 def _validar_cnaes_da_kb(sql, pergunta):
     """Garante que o LLM nao omitiu CNAEs de uma categoria combinada da KB."""
     from core.cnae_categorias import resolver_filtro_cnae
@@ -1182,6 +1206,9 @@ def gerar_sql(pergunta: str, historico=None, max_tentativas: int = 2) -> dict:
                 'Corrija e responda APENAS com o SQL, sem markdown.'
             )
             continue
+
+        validation.sql = _remover_ordem_capital_implicita(
+            validation.sql, pergunta)
 
         erro_kb = _validar_cnaes_da_kb(validation.sql, pergunta)
         if erro_kb:

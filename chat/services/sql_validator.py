@@ -38,7 +38,7 @@ FUNCOES_PERIGOSAS = [
     'SET_CONFIG',
 ]
 
-REGEX_SELECT_INICIO = re.compile(r'^\s*SELECT\b', re.IGNORECASE)
+REGEX_SELECT_INICIO = re.compile(r'^\s*(SELECT|WITH)\b', re.IGNORECASE)
 REGEX_LIMIT = re.compile(r'\bLIMIT\s+(\d+)\b', re.IGNORECASE)
 REGEX_COMENTARIO_LINHA = re.compile(r'--[^\n]*')
 REGEX_COMENTARIO_BLOCO = re.compile(r'/\*.*?\*/', re.DOTALL)
@@ -106,7 +106,7 @@ def _validar_select_only(sql: str) -> None:
 
     if not REGEX_SELECT_INICIO.match(sql):
         raise SQLValidationError(
-            'A query deve comecar com SELECT.'
+            'A query deve comecar com SELECT ou WITH.'
         )
 
     for funcao in FUNCOES_PERIGOSAS:

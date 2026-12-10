@@ -33,7 +33,7 @@ from .llm_client import gerar_resposta, LLMError
 # concluir que nao ha geo, a view volta ao SQL - entao o falso positivo custa
 # uma chamada e nao uma resposta errada.
 RE_PROXIMIDADE = re.compile(
-    r'(?i)(\braio\b|\bproximidade\b|\bproxim[oa]s?\b|\bperto\b'
+    r'(?i)(\braio\b|\bproximidade\b|\bpr[oó]xim[oa]s?\b|\bperto\b'
     r'|\bdist[aâ]ncia\b|\bkm\b|\bquil[oô]metr'
     r'|deste\s+endere[cç]o|desse\s+endere[cç]o|deste\s+local|desse\s+local'
     r'|desta\s+empresa|dessa\s+empresa|a\s+partir\s+de|coordenadas?\b)'

@@ -131,6 +131,11 @@ INSTALLED_APPS = [
     'exportacao',  # Exportacao CSV/JSON, creditos e limite diario
 ]
 
+# Debug toolbar: so' em desenvolvimento (DEBUG=True no .env). Nao vai para prod.
+if DEBUG:
+    INSTALLED_APPS.append('debug_toolbar')
+    INTERNAL_IPS = ['127.0.0.1']
+
 # ==================== CACHE ====================
 #CACHES = {
 #    'default': {
@@ -155,6 +160,13 @@ CACHES = {
 # ==================== MIDDLEWARE DE CACHE ====================
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+]
+
+# Toolbar antes dos demais middlewares, so' em dev.
+if DEBUG:
+    MIDDLEWARE.insert(1, 'debug_toolbar.middleware.DebugToolbarMiddleware')
+
+MIDDLEWARE += [
     # Pagina de manutencao: ativada pelo arquivo MANUTENCAO na raiz.
     'core.maintenance.ManutencaoMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',

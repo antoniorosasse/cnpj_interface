@@ -112,6 +112,12 @@ def executar_sql(validation: Optional[ValidationResult],
         }
 
     sql = validation.sql
+    # C10: o LLM as vezes gera `cnpj_basico IN (SELECT ... c_simples op_mei='S')`,
+    # que forca hash de 26M linhas. A reescrita para EXISTS so' era aplicada no
+    # caminho de contagem; aqui vale para o SQL executado tambem.
+    sql = _reescrever_socios_para_pontos(sql)
+    sql = _simples_in_para_exists(sql)
+    sql = _socios_group_by_para_count(sql)
     max_rows = max_rows or _get_max_rows()
     timeout_ms = _timeout_para_sql(sql)
     cfg = _get_config()
@@ -176,7 +182,9 @@ def executar_sql(validation: Optional[ValidationResult],
             'ok': False,
             'rows': [],
             'colunas': [],
-            'erro': f'Query excedeu o tempo limite de {_get_timeout()}s.',
+            'erro': (f'Query excedeu o tempo limite de {_get_timeout()}s. '
+                     'Refine o filtro (cidade, atividade ou periodo) e tente '
+                     'de novo.'),
             'tempo_ms': int((time.monotonic() - inicio) * 1000),
             'total_linhas': 0,
             'truncado': False,
@@ -259,6 +267,72 @@ def _simples_in_para_exists(sql):
         lambda m: (f'EXISTS (SELECT 1 FROM c_simples s '
                    f'WHERE s.cnpj_basico = {m.group(1)}.cnpj_basico '
                    f'AND s.op_mei = \'S\')'),
+        sql)
+
+
+def _reescrever_socios_para_pontos(sql):
+    """L6 ('mais de N socios'): o SQL agrega c_socios (28,7 M) ou conta por
+    linha. Troca por FROM c_mapa_pontos_cnae (qtd_socios materializado), que
+    com o indice parcial idx_mapa_qtd_socios responde em ~2 s.
+
+    So' dispara quando o SQL de fato usa c_socios (nao em 'mais de N filiais'
+    nem em agregacao COUNT de outro tipo)."""
+    if re.match(r'^\s*SELECT\s+COUNT\s*\(', sql, re.I):
+        return sql  # agregacao: nao vira lista
+    if 'c_socios' not in sql.lower():
+        return sql  # so quando o filtro de socios veio de c_socios
+    m = re.search(r'HAVING\s+COUNT\(\*\)\s*(>=?|<=?|<>|>|<)\s*(\d+)', sql, re.I)
+    if not m:
+        m = re.search(r'COUNT\(\*\)\s+FROM\s+c_socios[^)]*\)\s*(>=?|<=?|<>|>|<)\s*(\d+)', sql, re.I)
+    if not m:
+        return sql
+    op, n = m.group(1), m.group(2)
+    cidade = re.search(r"municipio\s+ILIKE\s+'%([^%]+)%'", sql, re.I)
+    uf = re.search(r"e\.uf\s*=\s*'([A-Za-z]{2})'", sql, re.I)
+    situacao = re.search(r"cd_sit_cadastro\s*=\s*(\d+)", sql, re.I)
+    conds = ['p.cd_matriz_filial = 1']
+    if cidade:
+        conds.append(f"p.municipio IN (SELECT cd_municipio FROM c_municipios "
+                      f"WHERE municipio ILIKE '%{cidade.group(1)}%')")
+    elif uf:
+        conds.append(f"p.uf = '{uf.group(1).upper()}'")
+    else:
+        return sql
+    if situacao:
+        conds.append(f'p.cd_sit_cadastro = {situacao.group(1)}')
+    conds.append(f'p.qtd_socios {op} {n}')
+    return f"""SELECT p.cnpj_completo, substr(p.cnpj_completo,1,8) AS cnpj_basico,
+       emp.razao_social, e.nm_fantasia, m.municipio, p.uf,
+       p.cnae_subclasse AS cnae_codigo, c.nm_cnae AS cnae_nome, p.dt_ini,
+       p.qtd_socios,
+       CASE p.cd_sit_cadastro WHEN 2 THEN 'ATIVA' WHEN 3 THEN 'SUSPENSA'
+         WHEN 4 THEN 'INAPTA' WHEN 8 THEN 'BAIXADA' ELSE 'NULA' END AS situacao
+  FROM c_mapa_pontos_cnae p
+  JOIN c_empresas emp ON emp.cnpj_basico = substr(p.cnpj_completo, 1, 8)
+  JOIN c_estabelecimentos e ON e.cnpj_basico = substr(p.cnpj_completo,1,8)
+     AND e.cnpj_ordem = substr(p.cnpj_completo,9,4)
+     AND e.cnpj_dv = substr(p.cnpj_completo,13,2)
+  LEFT JOIN c_municipios m ON m.cd_municipio = p.municipio
+  LEFT JOIN c_cnaes c ON c.cnae = p.cnae_subclasse
+ WHERE {' AND '.join(conds)}
+ LIMIT 100"""
+
+
+def _socios_group_by_para_count(sql):
+    """Troca `cnpj_basico IN (SELECT ... c_socios GROUP BY HAVING COUNT(*)>N)`
+    por subquery correlacionada `(SELECT COUNT(*) ... ) op N`, que usa o
+    indice idx_socios_cnpj_basico e para cedo (L6: 37 s -> segundos)."""
+    padrao = re.compile(
+        r'\b([\w.]+)\.cnpj_basico\s+IN\s*\(\s*SELECT\s+s\.cnpj_basico'
+        r'\s+FROM\s+c_socios\s+s\s+GROUP\s+BY\s+s\.cnpj_basico'
+        r'\s+HAVING\s+COUNT\(\*\)\s*(>=?|>)\s*(\d+)\s*\)',
+        re.IGNORECASE)
+    # So' > e >=: com <=/< o (SELECT COUNT(*)) contaria tambem quem nao
+    # tem socio (COUNT=0), mudando o resultado do GROUP BY.
+    return padrao.sub(
+        lambda m: (f'(SELECT COUNT(*) FROM c_socios s '
+                   f'WHERE s.cnpj_basico = {m.group(1)}.cnpj_basico) '
+                   f'{m.group(2)} {m.group(3)}'),
         sql)
 
 

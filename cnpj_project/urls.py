@@ -1,4 +1,5 @@
 # cnpj_project/urls.py
+from django.conf import settings
 from django.contrib import admin
 
 admin.site.index_template = 'admin/index_contadores.html'
@@ -44,3 +45,10 @@ urlpatterns = [
          name='robots'),
     path('health/deep/', core_views.health_deep, name='health_deep'),
 ]
+
+# Debug toolbar (dev). O prefixo __debug__ so' existe com DEBUG=True.
+if settings.DEBUG:
+    import debug_toolbar
+    urlpatterns = [
+        path('__debug__/', include(debug_toolbar.urls)),
+    ] + urlpatterns

@@ -52,6 +52,7 @@ from core.proximidade import (
 logger = logging.getLogger(__name__)
 
 RAIO_PADRAO_KM = 10
+RAIO_MAX_CHAT = 50  # raios maiores estouram a varredura (E5/E8: 37-57 s)
 LIMITE_PADRAO = 248
 LIMITE_MAX_CHAT = 1000
 
@@ -739,6 +740,10 @@ def consultar_proximidade(plano, contexto_geo=None, conectar=None,
     usar_contexto = bool(plano.get('usar_contexto'))
     raio_km = int(plano.get('raio_km') or RAIO_PADRAO_KM)
     raio_km = max(1, min(100, raio_km))
+    if raio_km > RAIO_MAX_CHAT and not (plano.get('uf') or contexto_geo):
+        return _esclarecimento(
+            f'Um raio de {raio_km} km é grande demais para responder rápido. '
+            'Peça até 50 km ou informe a UF para refinar.')
     limite = int(plano.get('limite') or LIMITE_PADRAO)
     limite = max(1, min(int(limite_max or LIMITE_MAX_CHAT), limite))
     situacao = 2 if plano.get('situacao') == 'ativa' else None

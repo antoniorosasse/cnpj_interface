@@ -1224,6 +1224,12 @@ def proximidade(request):
                     ordem = _resolver_ordem(cur, ordem_pedida)
                     if modo_raio_endereco:
                         ordem = 'endereco'
+                    elif ordem == 'endereco' and origem.get('tipo') != 'endereco':
+                        # Ordem por endereco so' faz sentido quando a origem e'
+                        # um logradouro. Cidade/CEP/CNPJ/coordenada ficam na
+                        # ordem por CEP, muito mais barata (Curitiba 10 km
+                        # expirava no endereco e custava +6 s no fallback).
+                        ordem = 'cep'
                     tem_endereco = ordem == 'endereco'
                     # "Ir para" usa a tabela agregada por CEP, que nao conhece
                     # filtros de CNAE/data/capital; no modo filtrado so setas.
@@ -1348,10 +1354,12 @@ def proximidade(request):
                                 _aplicar_endereco_geo(cur, resultados)
                     else:
                         usou_pontos = False
-                        # Raio grande sem filtro: a varredura por CEP estoura o
-                        # timeout (100 km em Picarras). Usa a tabela de pontos,
-                        # que devolve os 20 mais proximos sem full scan no CEP.
-                        if tem_tabela_total(cur, 'c_mapa_pontos_cnae'):
+                        # Sem filtro de perfil (situacao/matrizes apenas):
+                        # o CEP agregado responde em ~0,2 s para raios ate
+                        # ~50 km. Para raio grande a varredura por CEP estoura;
+                        # ai usa a tabela de pontos sem COUNT (contar=False).
+                        usar_pontos = raio >= 50
+                        if usar_pontos and tem_tabela_total(cur, 'c_mapa_pontos_cnae'):
                             try:
                                 resultados, tem_mais, total = buscar_proximos_pontos_sem_cnae(
                                     cur, origem['latitude'], origem['longitude'],
@@ -1691,13 +1699,16 @@ def proximidade_busca_empresa(request):
                 bases = [r['cnpj_basico'] for r in cur.fetchall()]
             else:
                 like = f'%{q}%'
+                # Sem ORDER BY similarity: ordenar todos os matches custava
+                # ~58 s com termo comum (COMERCIO). O LIMIT 200 para cedo no
+                # indice GIN (medido: 1,4 s); a relevancia vem da distancia
+                # a origem, aplicada depois nesta view.
                 cur.execute("""
                     SELECT cnpj_basico
                       FROM c_empresas
                      WHERE razao_social ILIKE %s
-                     ORDER BY similarity(razao_social, %s) DESC
                      LIMIT 200
-                """, [like, q])
+                """, [like])
                 bases = [r['cnpj_basico'] for r in cur.fetchall()]
 
             resultados = []

@@ -384,6 +384,7 @@ def _origem_endereco(cur, texto):
                 'latitude': latitude,
                 'longitude': _float(linha['longitude']),
                 'rotulo': rotulo,
+                'tipo': 'endereco',
             }, None
 
     # 2) Logradouro + cidade/UF.
@@ -480,6 +481,7 @@ def _origem_endereco(cur, texto):
         'latitude': latitude,
         'longitude': longitude,
         'rotulo': f'{logradouro} - {municipio}{rotulo_uf} ({rotulo_geo})',
+        'tipo': 'endereco',
     }, None
 
 

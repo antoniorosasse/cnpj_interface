@@ -467,6 +467,15 @@ def chat_api_view(request):
             status=400,
         )
 
+    # Guarda de tamanho: pergunta gigante custa 20-30 s de LLM/SQL e nao
+    # melhora a resposta. 500 caracteres e' o teto do campo de exportacao.
+    if len(pergunta) > 500:
+        return JsonResponse({
+            'ok': False,
+            'erro': ('Pergunta muito longa (limite de 500 caracteres). '
+                     'Resuma os filtros e tente de novo.'),
+        }, status=400)
+
     # --- log de acesso (pergunta no chat) ---
     try:
         LogAcesso.objects.create(
@@ -610,10 +619,11 @@ def chat_api_view(request):
 
     total_real = None
     if truncado_efetivo and execucao.get('ok'):
-        # COUNT companheiro; se nao der, segue sem total. 20 s porque a
-        # busca de CNAE com ILIKE+UNION pode contar 12 mil linhas em ~6 s
-        # (e a base fria demora mais) - com 15 s o total sumia da resposta.
-        total_real = contar_linhas(sql_executado, timeout_ms=20000)
+        # COUNT companheiro; se nao der, segue sem total. O teto era 20 s e
+        # dobrava a parede das listagens (L3/L14/A1). 5 s cobre os totais que
+        # respondem rapido; acima disso a resposta sai sem "total real" e o
+        # texto ja trata None.
+        total_real = contar_linhas(sql_executado, timeout_ms=5000)
 
     if execucao['ok'] and execucao.get('rows'):
         resposta_texto = gerar_texto_resposta(

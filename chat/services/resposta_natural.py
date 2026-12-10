@@ -163,7 +163,27 @@ def _montar_user_prompt(
     total_real: int | None = None,
 ) -> str:
     """Monta o prompt do usuario com pergunta + dados limitados."""
-    linhas = rows[:LIMITE_LINHAS]
+    linhas = list(rows[:LIMITE_LINHAS])
+    # Intercala a amostra por CNAE: sem isso "supermercados e padarias"
+    # concentrava as 20 primeiras linhas numa categoria so (amostra
+    # proporcional) e o texto citava apenas padarias (A14).
+    col_cnae = next((k for k in ('cnae_codigo', 'cnae_principal', 'cnae')
+                     if k in colunas), None)
+    if col_cnae:
+        grupos = {}
+        for linha in linhas:
+            grupos.setdefault(linha.get(col_cnae), []).append(linha)
+        intercalado = []
+        for i in range(LIMITE_LINHAS):
+            for g in grupos.values():
+                if i < len(g):
+                    intercalado.append(g[i])
+                    if len(intercalado) >= LIMITE_LINHAS:
+                        break
+            if len(intercalado) >= LIMITE_LINHAS:
+                break
+        if len({x.get(col_cnae) for x in intercalado}) > 1:
+            linhas = intercalado
     total = total_real if total_real is not None else len(rows)
 
     dados_json = json.dumps(linhas, ensure_ascii=False, indent=2, default=str)
