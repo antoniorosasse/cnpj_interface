@@ -115,6 +115,7 @@ def executar_sql(validation: Optional[ValidationResult],
     # C10: o LLM as vezes gera `cnpj_basico IN (SELECT ... c_simples op_mei='S')`,
     # que forca hash de 26M linhas. A reescrita para EXISTS so' era aplicada no
     # caminho de contagem; aqui vale para o SQL executado tambem.
+    sql = _reescrever_ordem_capital_cte(sql)
     sql = _reescrever_socios_para_pontos(sql)
     sql = _simples_in_para_exists(sql)
     sql = _socios_group_by_para_count(sql)
@@ -268,6 +269,29 @@ def _simples_in_para_exists(sql):
                    f'WHERE s.cnpj_basico = {m.group(1)}.cnpj_basico '
                    f'AND s.op_mei = \'S\')'),
         sql)
+
+
+def _reescrever_ordem_capital_cte(sql):
+    """C8 ('ordene por capital'): o PG 18 inline a subquery OFFSET 0, e o plano
+    vira 29 s. Converte para CTE MATERIALIZED (0,76 s). So' a forma com
+    OFFSET 0, quando ainda nao ha CTE."""
+    if 'MATERIALIZED' in sql.upper():
+        return sql
+    if sql.upper().lstrip().startswith('WITH '):
+        return sql
+    if not re.search(r'ORDER\s+BY\s+(?:[\w.]+\.)?capital_social\s+DESC', sql, re.I):
+        return sql
+    m = re.search(
+        r'FROM\s*\(\s*(SELECT\s+[\s\S]*?FROM\s+c_estabelecimentos\s+\w+'
+        r'\s+WHERE\s+[\s\S]*?)\s+OFFSET\s+0\s*\)\s+(\w+)',
+        sql, re.I)
+    if not m:
+        return sql
+    inner, alias = m.group(1), m.group(2)
+    return (f'WITH {alias} AS MATERIALIZED ( {inner} ) '
+            + sql[:m.start()]
+            + f' FROM {alias} '
+            + sql[m.end():])
 
 
 def _reescrever_socios_para_pontos(sql):
