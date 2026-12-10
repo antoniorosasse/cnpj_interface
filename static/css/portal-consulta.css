@@ -1194,3 +1194,59 @@
 @media (max-width: 575.98px) {
     .prox-checks { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Complementos: linha propria, largura total, checks distribuidos. */
+.prox-form__campo--checks {
+    grid-column: span 12;
+    margin-top: .15rem;
+    padding-top: .9rem;
+    border-top: 1px dashed var(--bs-border-color);
+}
+.prox-form__campo--checks .prox-checks {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    margin-top: .45rem;
+}
+@media (max-width: 1199.98px) {
+    .prox-form__campo--checks .prox-checks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 767.98px) {
+    .prox-form__campo--checks .prox-checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 575.98px) {
+    .prox-form__campo--checks .prox-checks { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Complementos ao lado dos socios: duas linhas alinhadas, sem invadir o campo. */
+.prox-form__campo--checks {
+    grid-column: span 8;
+    margin-top: 0;
+    padding-top: 0;
+    padding-left: 1.1rem;
+    border-top: 0;
+    border-left: 1px dashed var(--bs-border-color);
+}
+.prox-form__campo--checks .prox-checks {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-top: .45rem;
+}
+@media (max-width: 1199.98px) {
+    .prox-form__campo--checks { grid-column: span 8; }
+    .prox-form__campo--checks .prox-checks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 991.98px) {
+    .prox-form__campo--checks {
+        grid-column: span 12;
+        margin-top: .35rem;
+        padding-top: .75rem;
+        padding-left: 0;
+        border-top: 1px dashed var(--bs-border-color);
+        border-left: 0;
+    }
+    .prox-form__campo--checks .prox-checks { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 767.98px) {
+    .prox-form__campo--checks .prox-checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 575.98px) {
+    .prox-form__campo--checks .prox-checks { grid-template-columns: minmax(0, 1fr); }
+}
