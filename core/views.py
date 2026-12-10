@@ -1169,6 +1169,13 @@ def proximidade(request):
     modo_raio_endereco = request.GET.get('raio_endereco') == '1'
     filtros = filtros_proximidade(request)
     filtrado = filtros['filtrado'] and not filtros['erro']
+    # Teto da lista: o chat pode pedir "10 mais proximos" e o link traz
+    # limite=10; sem isso a pagina mostrava sempre LIMITE_PAGINA (20).
+    try:
+        limite_pagina = int(request.GET.get('limite') or LIMITE_PAGINA)
+    except (TypeError, ValueError):
+        limite_pagina = LIMITE_PAGINA
+    limite_pagina = max(1, min(limite_pagina, 2000))
     pergunta_chat = (request.GET.get('pergunta') or '').strip()[:500]
     resposta_chat = (request.GET.get('resposta') or '').strip()[:600]
     ordem_pedida = request.GET.get('ordem', '').strip().lower()
@@ -1263,7 +1270,7 @@ def proximidade(request):
                             resultados, tem_mais, total = buscar_proximos_filtrado_raio_endereco(
                                 cur, origem['latitude'], origem['longitude'],
                                 raio,
-                                limite=LIMITE_PAGINA,
+                                limite=limite_pagina,
                                 situacao=SITUACOES[situacao] if situacao else None,
                                 matrizes=somente_matrizes,
                                 faixas_cnae=filtros['faixas'],
@@ -1282,7 +1289,7 @@ def proximidade(request):
                                     resultados, tem_mais, total = buscar_proximos_pontos_cnae(
                                         cur, origem['latitude'], origem['longitude'],
                                         raio,
-                                        limite=LIMITE_PAGINA,
+                                        limite=limite_pagina,
                                         situacao=SITUACOES[situacao] if situacao else None,
                                         matrizes=somente_matrizes,
                                         faixas_cnae=filtros['faixas'],
@@ -1310,7 +1317,7 @@ def proximidade(request):
                                 resultados, tem_mais, total = buscar_proximos_filtrado(
                                     cur, origem['latitude'], origem['longitude'],
                                     raio,
-                                    limite=LIMITE_PAGINA,
+                                    limite=limite_pagina,
                                     situacao=SITUACOES[situacao] if situacao else None,
                                     matrizes=somente_matrizes,
                                     faixas_cnae=filtros['faixas'],
@@ -1336,7 +1343,7 @@ def proximidade(request):
                                 resultados, tem_mais, total = buscar_proximos_filtrado(
                                     cur, origem['latitude'], origem['longitude'],
                                     raio,
-                                    limite=LIMITE_PAGINA,
+                                    limite=limite_pagina,
                                     situacao=SITUACOES[situacao] if situacao else None,
                                     matrizes=somente_matrizes,
                                     faixas_cnae=filtros['faixas'],
@@ -1363,7 +1370,7 @@ def proximidade(request):
                             try:
                                 resultados, tem_mais, total = buscar_proximos_pontos_sem_cnae(
                                     cur, origem['latitude'], origem['longitude'],
-                                    raio, limite=LIMITE_PAGINA,
+                                    raio, limite=limite_pagina,
                                     situacao=SITUACOES[situacao] if situacao else None,
                                     matrizes=somente_matrizes,
                                     depois=depois,

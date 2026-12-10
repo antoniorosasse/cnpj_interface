@@ -647,7 +647,7 @@ def _resumo(total, exibidas, tem_mais, rotulo, origem_rotulo, raio_km,
 
 def _link_proximidade(origem_texto, origem, raio_km, situacao,
                       atividade=None, uf=None, idade=None, capital=None,
-                      extras=None, pergunta=None, resposta=None):
+                      extras=None, pergunta=None, resposta=None, limite=None):
     """
     URL da pagina /proximidade/ com a MESMA consulta do chat.
 
@@ -662,6 +662,11 @@ def _link_proximidade(origem_texto, origem, raio_km, situacao,
     else:
         origem_param = f'{origem["latitude"]:.6f},{origem["longitude"]:.6f}'
     params = {'origem': origem_param, 'raio': str(raio_km)}
+    if limite:
+        try:
+            params['limite'] = str(max(1, min(int(limite), 2000)))
+        except (TypeError, ValueError):
+            pass
     if situacao == 2:
         params['situacao'] = 'ATIVA'
     if atividade:
@@ -999,7 +1004,7 @@ def consultar_proximidade(plano, contexto_geo=None, conectar=None,
         origem_texto, origem, raio_km, situacao,
         atividade=filtro_cnae['rotulo'] or None,
         uf=uf, idade=idade, capital=capital, extras=extras or None,
-        pergunta=pergunta, resposta=resumo,
+        pergunta=pergunta, resposta=resumo, limite=limite,
     )
 
     # Plano publico guardado em Mensagem.plano: alem do que a tela mostra
