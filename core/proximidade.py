@@ -2143,6 +2143,8 @@ def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
     where_p = ' AND '.join(filtros_p)
     where = ' AND '.join(filtros)
     joins_sql = ' '.join(joins)
+    join_geo = ('LEFT JOIN c_estab_geo g '
+                'ON g.cnpj_completo = p.cnpj_completo::text')
     cur.execute(f"""
         WITH cand AS MATERIALIZED (
             SELECT p.cnpj_completo,
