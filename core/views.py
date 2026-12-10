@@ -1839,13 +1839,15 @@ def proximidade_mapa_celulas_filtrado(request):
     """
     from django.core.cache import cache
     from django.utils import timezone
-    from core.proximidade import buscar_celulas_mapa
+    from core.proximidade import (buscar_celulas_mapa,
+                                  buscar_grupos_mapa_filtrado)
 
     filtros = filtros_proximidade(request)
     if not filtros['filtrado'] or filtros['erro']:
         return JsonResponse({'erro': 'sem-filtro'}, status=400)
-    if filtros['idade'] or filtros['capital']:
-        return JsonResponse({'erro': 'filtro-complexo'}, status=400)
+    # Idade/capital nao existem em c_mapa_cnae: a densidade vem dos pontos
+    # (c_mapa_pontos_cnae ja' tem dt_ini e capital_social materializados).
+    por_pontos = bool(filtros['idade'] or filtros['capital'])
     try:
         lat = float(request.GET.get('lat'))
         lon = float(request.GET.get('lon'))
@@ -1880,69 +1882,84 @@ def proximidade_mapa_celulas_filtrado(request):
         try:
             conn = get_postgres_connection()
             with conn.cursor(cursor_factory=RealDictCursor) as cur:
-                params = {'fator': fator, **caixa_geografica(lat, lon, raio)}
-                if raio_busca > 0:
-                    params.update({'origem_lat': origem_lat,
-                                   'origem_lon': origem_lon,
-                                   'raio_busca': raio_busca,
-                                   'ob_lat_min': origem_lat - raio_busca / 111.0,
-                                   'ob_lat_max': origem_lat + raio_busca / 111.0,
-                                   'ob_lon_min': origem_lon - raio_busca /
-                                       (111.0 * max(0.2, math.cos(math.radians(origem_lat)))),
-                                   'ob_lon_max': origem_lon + raio_busca /
-                                       (111.0 * max(0.2, math.cos(math.radians(origem_lat))))})
-                conds = []
-                if situacao_codigo is not None:
-                    params['situacao'] = situacao_codigo
-                    conds.append('cd_sit_cadastro = %(situacao)s')
-                if matrizes:
-                    conds.append('cd_matriz_filial = 1')
-                if uf:
-                    params['uf'] = uf
-                    conds.append('uf = %(uf)s')
-                partes = []
-                for i, (a, b) in enumerate(faixas):
-                    params[f'a{i}'] = int(a)
-                    params[f'b{i}'] = int(b)
-                    partes.append(f'cnae_subclasse BETWEEN %(a{i})s AND %(b{i})s')
-                if cnaes:
-                    params['cnaes'] = [int(c) for c in cnaes]
-                    partes.append('cnae_subclasse = ANY(%(cnaes)s)')
-                conds.append('(' + ' OR '.join(partes) + ')')
-                where = ' AND '.join(conds)
-                if raio_busca > 0:
-                    filtro_busca = (
-                        'AND (cel_lat + 0.5) * 0.01 BETWEEN %(ob_lat_min)s AND %(ob_lat_max)s '
-                        'AND (cel_lon + 0.5) * 0.01 BETWEEN %(ob_lon_min)s AND %(ob_lon_max)s')
-                    filtro_busca_hav = (
-                        'AND 6371 * 2 * asin(sqrt(power(sin(radians(((glat * %(fator)s + %(fator)s / 2.0) * 0.01 - %(origem_lat)s) / 2)), 2) '
-                        '+ cos(radians(%(origem_lat)s)) * cos(radians((glat * %(fator)s + %(fator)s / 2.0) * 0.01)) '
-                        '* power(sin(radians(((glon * %(fator)s + %(fator)s / 2.0) * 0.01 - %(origem_lon)s) / 2)), 2))) <= %(raio_busca)s')
+                if por_pontos:
+                    caixa = caixa_geografica(lat, lon, raio)
+                    grupos = buscar_grupos_mapa_filtrado(
+                        cur, caixa['lat_min'], caixa['lat_max'],
+                        caixa['lon_min'], caixa['lon_max'], 0.01 * fator,
+                        situacao=situacao_codigo, matrizes=matrizes,
+                        faixas_cnae=faixas, cnaes=cnaes, uf=(uf or None),
+                        origem_lat=(origem_lat if raio_busca > 0 else None),
+                        origem_lon=(origem_lon if raio_busca > 0 else None),
+                        raio_busca=(raio_busca if raio_busca > 0 else None),
+                        dt_ini_antes_de=(data_ha_anos(filtros['idade'])
+                                         if filtros['idade'] else None),
+                        capital_min=filtros['capital'], limite=2000)
+                    linhas = grupos
                 else:
-                    filtro_busca = ''
-                    filtro_busca_hav = ''
-                cur.execute(f"""
-                    WITH agrupado AS (
-                        SELECT (cel_lat / %(fator)s)::bigint AS glat,
-                               (cel_lon / %(fator)s)::bigint AS glon,
-                               sum(n_estabelecimentos)::bigint AS n
-                          FROM c_mapa_cnae
-                         WHERE {where}
-                           AND (cel_lat + 0.5) * 0.01 BETWEEN %(lat_min)s AND %(lat_max)s
-                           AND (cel_lon + 0.5) * 0.01 BETWEEN %(lon_min)s AND %(lon_max)s
-                           {filtro_busca}
-                         GROUP BY 1, 2
-                    )
-                    SELECT (glat * %(fator)s + %(fator)s / 2.0) * 0.01 AS lat,
-                           (glon * %(fator)s + %(fator)s / 2.0) * 0.01 AS lon,
-                           n
-                      FROM agrupado
-                     WHERE n > 0
-                     {filtro_busca_hav}
-                     ORDER BY glat, glon
-                     LIMIT 2000
-                """, params)
-                linhas = cur.fetchall()
+                    params = {'fator': fator, **caixa_geografica(lat, lon, raio)}
+                    if raio_busca > 0:
+                        params.update({'origem_lat': origem_lat,
+                                       'origem_lon': origem_lon,
+                                       'raio_busca': raio_busca,
+                                       'ob_lat_min': origem_lat - raio_busca / 111.0,
+                                       'ob_lat_max': origem_lat + raio_busca / 111.0,
+                                       'ob_lon_min': origem_lon - raio_busca /
+                                           (111.0 * max(0.2, math.cos(math.radians(origem_lat)))),
+                                       'ob_lon_max': origem_lon + raio_busca /
+                                           (111.0 * max(0.2, math.cos(math.radians(origem_lat))))})
+                    conds = []
+                    if situacao_codigo is not None:
+                        params['situacao'] = situacao_codigo
+                        conds.append('cd_sit_cadastro = %(situacao)s')
+                    if matrizes:
+                        conds.append('cd_matriz_filial = 1')
+                    if uf:
+                        params['uf'] = uf
+                        conds.append('uf = %(uf)s')
+                    partes = []
+                    for i, (a, b) in enumerate(faixas):
+                        params[f'a{i}'] = int(a)
+                        params[f'b{i}'] = int(b)
+                        partes.append(f'cnae_subclasse BETWEEN %(a{i})s AND %(b{i})s')
+                    if cnaes:
+                        params['cnaes'] = [int(c) for c in cnaes]
+                        partes.append('cnae_subclasse = ANY(%(cnaes)s)')
+                    conds.append('(' + ' OR '.join(partes) + ')')
+                    where = ' AND '.join(conds)
+                    if raio_busca > 0:
+                        filtro_busca = (
+                            'AND (cel_lat + 0.5) * 0.01 BETWEEN %(ob_lat_min)s AND %(ob_lat_max)s '
+                            'AND (cel_lon + 0.5) * 0.01 BETWEEN %(ob_lon_min)s AND %(ob_lon_max)s')
+                        filtro_busca_hav = (
+                            'AND 6371 * 2 * asin(sqrt(power(sin(radians(((glat * %(fator)s + %(fator)s / 2.0) * 0.01 - %(origem_lat)s) / 2)), 2) '
+                            '+ cos(radians(%(origem_lat)s)) * cos(radians((glat * %(fator)s + %(fator)s / 2.0) * 0.01)) '
+                            '* power(sin(radians(((glon * %(fator)s + %(fator)s / 2.0) * 0.01 - %(origem_lon)s) / 2)), 2))) <= %(raio_busca)s')
+                    else:
+                        filtro_busca = ''
+                        filtro_busca_hav = ''
+                    cur.execute(f"""
+                        WITH agrupado AS (
+                            SELECT (cel_lat / %(fator)s)::bigint AS glat,
+                                   (cel_lon / %(fator)s)::bigint AS glon,
+                                   sum(n_estabelecimentos)::bigint AS n
+                              FROM c_mapa_cnae
+                             WHERE {where}
+                               AND (cel_lat + 0.5) * 0.01 BETWEEN %(lat_min)s AND %(lat_max)s
+                               AND (cel_lon + 0.5) * 0.01 BETWEEN %(lon_min)s AND %(lon_max)s
+                               {filtro_busca}
+                             GROUP BY 1, 2
+                        )
+                        SELECT (glat * %(fator)s + %(fator)s / 2.0) * 0.01 AS lat,
+                               (glon * %(fator)s + %(fator)s / 2.0) * 0.01 AS lon,
+                               n
+                          FROM agrupado
+                         WHERE n > 0
+                         {filtro_busca_hav}
+                         ORDER BY glat, glon
+                         LIMIT 2000
+                    """, params)
+                    linhas = cur.fetchall()
         except Exception as e:
             logger.exception('Erro nas celulas filtradas do mapa: %s', e)
             return JsonResponse({'erro': 'indisponivel'}, status=503)
