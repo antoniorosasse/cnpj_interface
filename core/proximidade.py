@@ -2088,7 +2088,7 @@ def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
     lista_cnaes = sorted({int(c) for c in (cnaes or []) if c is not None})
     centro_lat = int(glat) * float(grid)
     centro_lon = int(glon) * float(grid)
-    margem = 0.2
+    margem = 0.05
     params = {'grid': float(grid), 'glat': int(glat), 'glon': int(glon),
               'limite': max(1, min(int(limite), 500)),
               'p_lat_min': centro_lat - margem, 'p_lat_max': centro_lat + margem,
@@ -2113,19 +2113,15 @@ def buscar_pontos_grupo_filtrado(cur, grid, glat, glon,
     if partes:
         filtros_p.append('(' + ' OR '.join(partes) + ')')
     joins = []
-    if dt_ini_antes_de is not None or capital_min is not None:
-        joins.append('JOIN c_estabelecimentos e_grp ON '
-                     'e_grp.cnpj_basico = substr(p.cnpj_completo, 1, 8) '
-                     'AND e_grp.cnpj_ordem = substr(p.cnpj_completo, 9, 4) '
-                     'AND e_grp.cnpj_dv = substr(p.cnpj_completo, 13, 2)')
+    # dt_ini e capital_social ja' estao materializados em c_mapa_pontos_cnae:
+    # filtrar direto na tabela de pontos evita o JOIN por substr() em
+    # c_estabelecimentos/c_empresas (que custava dezenas de segundos).
     if capital_min is not None:
-        joins.append('JOIN c_empresas emp_grp ON '
-                     'emp_grp.cnpj_basico = e_grp.cnpj_basico')
         params['capital_min'] = float(capital_min)
-        filtros_p.append('emp_grp.capital_social >= %(capital_min)s')
+        filtros_p.append('p.capital_social >= %(capital_min)s')
     if dt_ini_antes_de is not None:
         params['dt_ini_antes_de'] = dt_ini_antes_de
-        filtros_p.append('e_grp.dt_ini <= %(dt_ini_antes_de)s')
+        filtros_p.append('p.dt_ini <= %(dt_ini_antes_de)s')
     filtros_p.extend(filtros_extras_pontos(extras, params))
     filtros_p.append('p.latitude BETWEEN %(p_lat_min)s AND %(p_lat_max)s '
                      'AND p.longitude BETWEEN %(p_lon_min)s AND %(p_lon_max)s')
@@ -2220,7 +2216,7 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
     """
     faixas = [(int(a), int(b)) for a, b in (faixas_cnae or [])]
     lista_cnaes = sorted({int(c) for c in (cnaes or []) if c is not None})
-    margem = 0.12
+    margem = 0.05
     params = {'lat_min': lat_min, 'lat_max': lat_max,
               'lon_min': lon_min, 'lon_max': lon_max,
               'p_lat_min': lat_min - margem, 'p_lat_max': lat_max + margem,
@@ -2246,19 +2242,15 @@ def buscar_grupos_mapa_filtrado(cur, lat_min, lat_max, lon_min, lon_max,
     if partes:
         filtros_p.append('(' + ' OR '.join(partes) + ')')
     joins = []
-    if dt_ini_antes_de is not None or capital_min is not None:
-        joins.append('JOIN c_estabelecimentos e_grp ON '
-                     'e_grp.cnpj_basico = substr(p.cnpj_completo, 1, 8) '
-                     'AND e_grp.cnpj_ordem = substr(p.cnpj_completo, 9, 4) '
-                     'AND e_grp.cnpj_dv = substr(p.cnpj_completo, 13, 2)')
+    # dt_ini e capital_social ja' estao materializados em c_mapa_pontos_cnae:
+    # filtrar direto na tabela de pontos evita o JOIN por substr() em
+    # c_estabelecimentos/c_empresas (que custava dezenas de segundos).
     if capital_min is not None:
-        joins.append('JOIN c_empresas emp_grp ON '
-                     'emp_grp.cnpj_basico = e_grp.cnpj_basico')
         params['capital_min'] = float(capital_min)
-        filtros_p.append('emp_grp.capital_social >= %(capital_min)s')
+        filtros_p.append('p.capital_social >= %(capital_min)s')
     if dt_ini_antes_de is not None:
         params['dt_ini_antes_de'] = dt_ini_antes_de
-        filtros_p.append('e_grp.dt_ini <= %(dt_ini_antes_de)s')
+        filtros_p.append('p.dt_ini <= %(dt_ini_antes_de)s')
     filtros_p.extend(filtros_extras_pontos(extras, params))
     filtros_p.append('p.latitude BETWEEN %(p_lat_min)s AND %(p_lat_max)s '
                      'AND p.longitude BETWEEN %(p_lon_min)s AND %(p_lon_max)s')
