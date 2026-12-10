@@ -1582,19 +1582,23 @@ def proximidade(request):
             'filtrado': filtrado,
         }
 
-    lista_municipios_filtro = []
     lista_naturezas_filtro = []
     try:
         conn_aux = get_postgres_connection()
         with conn_aux.cursor() as cur_aux:
             cur_aux.execute(
-                'SELECT cd_municipio, nome, uf FROM c_municipios_geo '
-                'ORDER BY nome')
-            lista_municipios_filtro = cur_aux.fetchall()
-            cur_aux.execute(
                 'SELECT cd_nat_juridica, nat_juridica FROM c_naturezas '
                 'ORDER BY nat_juridica')
             lista_naturezas_filtro = cur_aux.fetchall()
+            if filtros.get('municipio'):
+                cur_aux.execute(
+                    'SELECT nome, uf FROM c_municipios_geo '
+                    'WHERE cd_municipio = %s', [filtros['municipio']])
+                mun = cur_aux.fetchone()
+                if mun:
+                    rotulo = f'município {mun[0]}/{mun[1]}'
+                    filtros['rotulo_filtros'] = filtros['rotulo_filtros'].replace(
+                        f"município {filtros['municipio']}", rotulo)
     except Exception:
         logger.exception('Falha ao carregar listas de filtros da proximidade')
     finally:
@@ -1616,7 +1620,6 @@ def proximidade(request):
         'situacao': situacao,
         'situacoes': SITUACOES_ROTULOS,
         'lista_ufs': LISTA_UFS,
-        'lista_municipios_filtro': lista_municipios_filtro,
         'lista_naturezas_filtro': lista_naturezas_filtro,
         'ativas': situacao == 'ATIVA',
         'resultados': resultados,

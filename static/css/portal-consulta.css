@@ -1149,3 +1149,48 @@
         height: 9px;
     }
 }
+
+/* Filtros de perfil da proximidade: socios lado a lado e complementos em grade. */
+.prox-form__campo--natureza { grid-column: span 4; }
+.prox-form__campo--socios { grid-column: span 4; }
+.prox-form__campo--checks { grid-column: span 8; }
+.prox-socios {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: .45rem;
+}
+.prox-socios__sep {
+    color: var(--bs-secondary-color);
+    font-size: .78rem;
+    line-height: 1;
+}
+.prox-checks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .4rem .85rem;
+    margin-top: .35rem;
+}
+.prox-checks .form-check { margin: 0; min-height: 1.4rem; }
+.prox-checks .form-check-label { font-size: .9rem; }
+
+@media (max-width: 1199.98px) {
+    .prox-form__campo--natureza { grid-column: span 3; }
+    .prox-form__campo--socios { grid-column: span 4; }
+    .prox-form__campo--checks { grid-column: span 8; }
+}
+
+@media (max-width: 991.98px) {
+    .prox-form__campo--natureza { grid-column: span 4; }
+    .prox-form__campo--socios { grid-column: span 6; }
+    .prox-form__campo--checks { grid-column: span 12; }
+}
+
+@media (max-width: 767.98px) {
+    .prox-form__campo--socios { grid-column: span 12; }
+    .prox-form__campo--checks { grid-column: span 12; }
+}
+
+@media (max-width: 575.98px) {
+    .prox-checks { grid-template-columns: minmax(0, 1fr); }
+}

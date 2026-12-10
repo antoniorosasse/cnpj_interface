@@ -117,10 +117,21 @@ class ProximidadeFiltrosTemplateTests(SimpleTestCase):
         html = self._render(lista_municipios_filtro=[
             (8179, 'Joinville', 'SC')],
             lista_naturezas_filtro=[(2062, 'Sociedade Limitada')])
-        for nome in ('municipio', 'simples', 'mei', 'natureza', 'porte',
+        for nome in ('simples', 'mei', 'natureza', 'porte',
                      'capital_max', 'telefone', 'email', 'socio_pj',
                      'sit_esp', 'filiais', 'socios_min', 'socios_max'):
             self.assertIn(f'name="{nome}"', html)
+        # Cidade nao aparece como campo: a origem ja pode ser a cidade.
+        self.assertNotIn('name="municipio"', html)
+
+    def test_cidade_do_chat_vira_campo_oculto(self):
+        html = self._render(filtros={
+            'atividade': '', 'uf': '', 'idade': None, 'capital': None,
+            'municipio': 8179, 'rotulo_filtros': 'municipio 8179',
+        })
+        self.assertIn('type="hidden" name="municipio"', html)
+        self.assertIn('value="8179"', html)
+        self.assertNotIn('<select name="municipio"', html)
 
     def test_situacao_inclui_ativa(self):
         html = self._render()

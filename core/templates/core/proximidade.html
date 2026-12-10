@@ -168,15 +168,9 @@
                                inputmode="numeric" placeholder="500000"
                                value="{{ filtros.capital|default_if_none:'' }}">
                     </div>
-                    <div class="prox-form__campo prox-form__campo--municipio">
-                        <label class="form-label" for="prox-municipio">Cidade</label>
-                        <select name="municipio" id="prox-municipio" class="form-select">
-                            <option value="">Todas</option>
-                            {% for cd_municipio, nome_municipio, uf_municipio in lista_municipios_filtro %}
-                            <option value="{{ cd_municipio }}" {% if filtros.municipio == cd_municipio %}selected{% endif %}>{{ nome_municipio }}/{{ uf_municipio }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
+                    {% if filtros.municipio %}
+                    <input type="hidden" name="municipio" value="{{ filtros.municipio }}">
+                    {% endif %}
                     <div class="prox-form__campo">
                         <label class="form-label" for="prox-simples">Simples Nacional</label>
                         <select name="simples" id="prox-simples" class="form-select">
@@ -193,7 +187,7 @@
                             <option value="N" {% if filtros.mei == 'N' %}selected{% endif %}>Não</option>
                         </select>
                     </div>
-                    <div class="prox-form__campo">
+                    <div class="prox-form__campo prox-form__campo--natureza">
                         <label class="form-label" for="prox-natureza">Natureza jurídica</label>
                         <select name="natureza" id="prox-natureza" class="form-select">
                             <option value="">Todas</option>
@@ -217,39 +211,43 @@
                                class="form-control" inputmode="numeric" placeholder="1000000"
                                value="{{ filtros.capital_max|default_if_none:'' }}">
                     </div>
-                    <div class="prox-form__campo">
-                        <label class="form-label" for="prox-socios-min">Sócios (mín.)</label>
-                        <input type="number" name="socios_min" id="prox-socios-min"
-                               class="form-control" min="0" max="100000"
-                               value="{{ filtros.socios_min|default_if_none:'' }}">
-                    </div>
-                    <div class="prox-form__campo">
-                        <label class="form-label" for="prox-socios-max">Sócios (máx.)</label>
-                        <input type="number" name="socios_max" id="prox-socios-max"
-                               class="form-control" min="0" max="100000"
-                               value="{{ filtros.socios_max|default_if_none:'' }}">
+                    <div class="prox-form__campo prox-form__campo--socios">
+                        <label class="form-label" for="prox-socios-min">Sócios (mín. a máx.)</label>
+                        <div class="prox-socios">
+                            <input type="number" name="socios_min" id="prox-socios-min"
+                                   class="form-control" min="0" max="100000"
+                                   placeholder="mín." aria-label="Quantidade mínima de sócios"
+                                   value="{{ filtros.socios_min|default_if_none:'' }}">
+                            <span class="prox-socios__sep" aria-hidden="true">a</span>
+                            <input type="number" name="socios_max" id="prox-socios-max"
+                                   class="form-control" min="0" max="100000"
+                                   placeholder="máx." aria-label="Quantidade máxima de sócios"
+                                   value="{{ filtros.socios_max|default_if_none:'' }}">
+                        </div>
                     </div>
                     <div class="prox-form__campo prox-form__campo--checks">
-                        <label class="form-label">Complementos</label>
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="telefone" value="1" id="prox-telefone" {% if filtros.telefone %}checked{% endif %}>
-                            <label class="form-check-label" for="prox-telefone">Com telefone</label>
-                        </div>
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="email" value="1" id="prox-email" {% if filtros.email %}checked{% endif %}>
-                            <label class="form-check-label" for="prox-email">Com e-mail</label>
-                        </div>
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="socio_pj" value="1" id="prox-socio-pj" {% if filtros.socio_pj %}checked{% endif %}>
-                            <label class="form-check-label" for="prox-socio-pj">Com sócio PJ</label>
-                        </div>
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="sit_esp" value="1" id="prox-sit-esp" {% if filtros.sit_esp %}checked{% endif %}>
-                            <label class="form-check-label" for="prox-sit-esp">Com situação especial</label>
-                        </div>
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" name="filiais" value="1" id="prox-filiais" {% if filtros.filiais %}checked{% endif %}>
-                            <label class="form-check-label" for="prox-filiais">Com filiais</label>
+                        <span class="form-label d-block">Complementos</span>
+                        <div class="prox-checks">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="telefone" value="1" id="prox-telefone" {% if filtros.telefone %}checked{% endif %}>
+                                <label class="form-check-label" for="prox-telefone">Com telefone</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="email" value="1" id="prox-email" {% if filtros.email %}checked{% endif %}>
+                                <label class="form-check-label" for="prox-email">Com e-mail</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="socio_pj" value="1" id="prox-socio-pj" {% if filtros.socio_pj %}checked{% endif %}>
+                                <label class="form-check-label" for="prox-socio-pj">Com sócio PJ</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="sit_esp" value="1" id="prox-sit-esp" {% if filtros.sit_esp %}checked{% endif %}>
+                                <label class="form-check-label" for="prox-sit-esp">Com situação especial</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="filiais" value="1" id="prox-filiais" {% if filtros.filiais %}checked{% endif %}>
+                                <label class="form-check-label" for="prox-filiais">Com filiais</label>
+                            </div>
                         </div>
                     </div>
                 </div>
