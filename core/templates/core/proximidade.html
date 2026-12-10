@@ -371,21 +371,20 @@
                      aria-label="Empresas encontradas no mapa" hidden></div>
             </div>
             <p id="prox-mapa-busca-status" class="prox-mapa__busca-status" role="status" aria-live="polite" hidden></p>
-            <div id="prox-mapa-carregando" class="prox-mapa__carregando" role="status"
-                 aria-live="polite" hidden>
-                <div class="progress" aria-hidden="true">
-                    <div class="progress-bar progress-bar-striped progress-bar-animated"
-                         style="width: 100%"></div>
+            <div class="prox-mapa__frame">
+                <div id="prox-mapa-carregando" class="prox-mapa__carregando" role="status"
+                     aria-live="polite" hidden>
+                    <span class="prox-mapa__spinner" aria-hidden="true"></span>
+                    <span>Carregando…</span>
                 </div>
-                <span>Carregando empresas no mapa…</span>
-            </div>
-            <div id="prox-mapa" class="prox-mapa" role="img"
+                <div id="prox-mapa" class="prox-mapa" role="img"
                  aria-label="Mapa com o ponto de partida e as empresas próximas agrupadas por endereço ou CEP"
                  data-densidade-url="{% if not filtrado %}{% url 'core:proximidade_mapa' %}{% endif %}"
                  data-matrizes="{% if somente_matrizes %}1{% else %}0{% endif %}"
                  data-situacao="{{ situacao }}"
                  data-filtrado="{% if filtrado %}1{% else %}0{% endif %}"
                  data-total-filtrado="{{ total|default:0 }}"></div>
+            </div>
             <p class="prox-mapa__status" id="prox-mapa-status" role="status" aria-live="polite"></p>
             <p class="prox-mapa__medicao" id="prox-mapa-medicao" role="status" aria-live="polite" hidden></p>
             <p class="prox-mapa__nota">

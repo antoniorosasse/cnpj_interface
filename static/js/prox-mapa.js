@@ -1263,7 +1263,8 @@
                 fillColor: '#16A34A', fillOpacity: 0.30
             });
             marca.bindTooltip(fmt(n) + ' empresas', { direction: 'top' });
-            marca.on('click', function () {
+            marca.on('click', function (evento) {
+                L.DomEvent.stopPropagation(evento);
                 carregarDetalhesGrupoFiltrado(grupo);
             });
             camadaPagina.addLayer(marca);
