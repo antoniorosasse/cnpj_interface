@@ -156,12 +156,19 @@ longas a coordenada pode ser aproximada.
 
 ### 4.3 Marcadores do mapa
 
-- **Pino de partida:** ponto de origem da busca.
-- **Ponto escuro:** empresa com endereço localizado.
-- **Anel escuro vazado:** endereço com referência da rua, não do número exato.
-- **Círculo verde com número:** várias empresas na mesma coordenada ou célula.
-- **Círculo laranja:** empresas sem endereço individualizado, agrupadas pelo
-  centro do CEP.
+| Símbolo | Significado |
+|---|---|
+| Pino teal (alfinete de geolocalização) | ponto de partida da busca |
+| Círculo tracejado teal | o raio pesquisado |
+| Área **laranja** (translúcida, tamanho pela densidade) | concentração de empresas por área — é uma grade de calor, **não** são empresas individuais |
+| Bolha **âmbar** com número | empresas **sem endereço exato**, agrupadas pelo centro do CEP; o número é a quantidade |
+| Bolha **verde** com número | empresas agrupadas na mesma coordenada (endereço); o número é a quantidade |
+| Ponto **verde-escuro** | uma única empresa com endereço localizado |
+| Anel **vazado escuro** | uma única empresa com referência da rua (não o número exato) |
+
+Clicar numa bolha abre o painel lateral com a lista de empresas daquele ponto.
+Clicar numa área laranja abre a consulta de empresas naquele local (raio de
+1 km), em nova aba.
 
 ### 4.4 Por que empresas aparecem agrupadas
 
@@ -224,6 +231,20 @@ agregada em vez de pontos individuais; use “Mostrar todas” na página.
 - posição aproximada é sinalizada e não deve ser usada como endereço exato
   para entrega ou rota.
 
+### 4.10 Quantidades mostradas
+
+- **Lista:** 20 empresas por página, com paginação.
+- **Mapa:** até **2.000** empresas são carregadas automaticamente. Quando o
+  recorte tem mais, aparece o botão **“Mostrar todas no mapa”**, que carrega
+  até **30.000**.
+- **Zoom de rua (pontos de endereço):** até **500** pontos por visão.
+- **Zoom afastado (áreas de concentração):** até **2.000** células da grade.
+- **Chat:** mostra a quantidade pedida na pergunta (ex.: “10 padarias” → 10),
+  até o limite de 248 por padrão. O raio no chat vai até **50 km**; acima
+  disso ele pede para refinar (UF ou raio menor).
+- **Matriz e filiais:** o mapa e a lista mostram estabelecimentos. A opção
+  “somente matrizes” restringe o resultado à matriz da empresa.
+
 ---
 
 ## 5. Contadores, limites e créditos
@@ -270,9 +291,10 @@ cadastrais feitas depois.
 
 ### 8.1 Marcadores
 
-> Cada marcador representa uma empresa ou um grupo de empresas na mesma
-> coordenada. Ao aproximar o mapa, os grupos se abrem. A posição pode ser do
-> endereço localizado, da referência da rua ou do centro do CEP.
+> Pino teal = ponto de partida. Área laranja = concentração por área (não são
+> empresas individuais). Bolha com número = grupo de empresas: âmbar quando o
+> agrupamento é pelo centro do CEP, verde quando há endereço. Ponto escuro =
+> uma empresa com endereço localizado; anel vazado = referência da rua.
 
 ### 8.2 Grupos
 
